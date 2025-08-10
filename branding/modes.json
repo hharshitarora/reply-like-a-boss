@@ -2,6 +2,7 @@
   {
     "id": "polite-firm",
     "label": "Polite Firm",
+    "alternateLabels": ["Not-Too-Hurt-Feelings", "Warm & Direct", "Professional Courteous"],
     "description": "Warm but clear. Keeps softeners that maintain rapport while removing hedging.",
     "accentColor": "#14B8A6",
     "guidelines": {
@@ -13,6 +14,7 @@
   {
     "id": "confident",
     "label": "Confident",
+    "alternateLabels": ["Reply Like a Boss", "Direct", "Executive"],
     "description": "Direct, concise, and professional. Removes unnecessary softeners and qualifiers.",
     "accentColor": "#4F46E5",
     "guidelines": {
@@ -24,6 +26,7 @@
   {
     "id": "no-nonsense",
     "label": "No‑Nonsense",
+    "alternateLabels": ["Zero Fluff", "Ruthless Clarity", "Cut to the Point"],
     "description": "Very assertive and crisp while staying workplace‑safe. Zero fluff.",
     "accentColor": "#F97316",
     "guidelines": {
