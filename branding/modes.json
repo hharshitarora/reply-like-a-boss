@@ -1,0 +1,37 @@
+[
+  {
+    "id": "polite-firm",
+    "label": "Polite Firm",
+    "description": "Warm but clear. Keeps softeners that maintain rapport while removing hedging.",
+    "accentColor": "#14B8A6",
+    "guidelines": {
+      "allow": ["please", "thanks"],
+      "avoid": ["just", "sorry", "might", "I think"],
+      "style": ["use active voice", "state the ask and next step", "limit qualifiers"]
+    }
+  },
+  {
+    "id": "confident",
+    "label": "Confident",
+    "description": "Direct, concise, and professional. Removes unnecessary softeners and qualifiers.",
+    "accentColor": "#4F46E5",
+    "guidelines": {
+      "allow": ["please"],
+      "avoid": ["sorry", "just", "maybe", "I believe"],
+      "style": ["lead with outcome", "use strong verbs", "one clear ask"]
+    }
+  },
+  {
+    "id": "no-nonsense",
+    "label": "No‑Nonsense",
+    "description": "Very assertive and crisp while staying workplace‑safe. Zero fluff.",
+    "accentColor": "#F97316",
+    "guidelines": {
+      "allow": [],
+      "avoid": ["apologies", "hedging", "fillers"],
+      "style": ["state decision", "give deadline or next step", "omit pleasantries"]
+    }
+  }
+]
+
+
