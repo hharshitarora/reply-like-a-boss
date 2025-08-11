@@ -108,29 +108,29 @@ function getFixedBottomInset(): number {
 
 function renderSkeleton(): string {
   return `
-  <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px">
-    <div style="font-weight:600; color:#111827">Choose your tone</div>
-    <div style="margin-left:auto; font-size:12px; color:#6B7280">MVP</div>
+  <div class="bd-header">
+    <div class="bd-title">Choose your tone</div>
+    <div class="bd-badge">MVP</div>
   </div>
-  <div style="display:flex; gap:8px; margin-bottom:12px">
-    <button data-mode="polite-firm" class="mode-chip" style="background:#14B8A6; color:#062925;">Polite Firm</button>
-    <button data-mode="confident" class="mode-chip" style="background:#4F46E5; color:#EEF2FF;">Confident</button>
-    <button data-mode="no-nonsense" class="mode-chip" style="background:#F97316; color:#1F2937;">No‑Nonsense</button>
+  <div class="bd-modes">
+    <button data-mode="polite-firm" class="bd-chip pf">Polite Firm</button>
+    <button data-mode="confident" class="bd-chip cf">Confident</button>
+    <button data-mode="no-nonsense" class="bd-chip nn">No‑Nonsense</button>
   </div>
-  <div class="options" style="display:grid; gap:8px">
-    <div class="card" style="border:1px solid #E5E7EB; border-radius:10px; padding:10px">
-      <div style="font-weight:600; color:#111827; margin-bottom:6px">Option A</div>
-      <div style="color:#374151; font-size:14px">Select text in the field to generate rewrites.</div>
-      <div style="display:flex; gap:8px; margin-top:8px">
-        <button disabled class="btn">Replace</button>
+  <div class="bd-options">
+    <div class="bd-card">
+      <div class="bd-card-title">Option A</div>
+      <div class="bd-card-text">Select text in the field to generate rewrites.</div>
+      <div class="bd-card-actions">
+        <button disabled class="btn secondary">Replace</button>
         <button class="btn">Copy</button>
       </div>
     </div>
-    <div class="card" style="border:1px solid #E5E7EB; border-radius:10px; padding:10px">
-      <div style="font-weight:600; color:#111827; margin-bottom:6px">Option B</div>
-      <div style="color:#374151; font-size:14px">Select text in the field to generate rewrites.</div>
-      <div style="display:flex; gap:8px; margin-top:8px">
-        <button disabled class="btn">Replace</button>
+    <div class="bd-card">
+      <div class="bd-card-title">Option B</div>
+      <div class="bd-card-text">Select text in the field to generate rewrites.</div>
+      <div class="bd-card-actions">
+        <button disabled class="btn secondary">Replace</button>
         <button class="btn">Copy</button>
       </div>
     </div>
