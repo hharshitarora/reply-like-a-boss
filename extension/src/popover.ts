@@ -29,11 +29,11 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   const reposition = () => {
     const rect = anchorEl.getBoundingClientRect();
     // Recompute width responsively each time in case of resize
-    const maxWidth = Math.max(260, Math.min(320, window.innerWidth - VIEWPORT_MARGIN * 2));
+    const { bottom: bottomInset, right: rightInset } = getFixedInsets();
+    const maxWidth = Math.max(260, Math.min(320, window.innerWidth - rightInset - VIEWPORT_MARGIN * 2));
     root.style.maxWidth = `${maxWidth}px`;
     const popW = Math.min(root.offsetWidth, maxWidth);
     const popH = root.offsetHeight;
-    const bottomInset = getFixedBottomInset();
 
     const available = {
       top: rect.top - VIEWPORT_MARGIN,
@@ -57,7 +57,7 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
 
     // Horizontal alignment: right edge of anchor to right-align popover, clamped to viewport
     let left = rect.right - popW;
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, window.innerWidth - popW - VIEWPORT_MARGIN));
+    left = Math.max(VIEWPORT_MARGIN, Math.min(left, window.innerWidth - rightInset - popW - VIEWPORT_MARGIN));
 
     root.style.top = `${Math.round(top)}px`;
     root.style.left = `${Math.round(left)}px`;
@@ -93,21 +93,27 @@ export function closePopover() {
   document.querySelectorAll('.bossdial-popover').forEach((n) => n.remove());
 }
 
-function getFixedBottomInset(): number {
-  // Detect fixed elements at the bottom (like Slack banners) and reserve space
-  let inset = 0;
+function getFixedInsets(): { bottom: number; right: number } {
+  // Detect fixed UI elements near bottom/right (e.g., Slack floating controls) and reserve space
+  let bottom = 0;
+  let right = 0;
   const elements = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
   for (const el of elements) {
     const style = window.getComputedStyle(el);
-    if (style.position === 'fixed') {
+    if (style.position === 'fixed' && style.visibility !== 'hidden' && style.display !== 'none') {
       const r = el.getBoundingClientRect();
-      const heightFromBottom = window.innerHeight - r.top;
-      if (heightFromBottom > 0 && r.top >= window.innerHeight - 200) {
-        inset = Math.max(inset, Math.min(heightFromBottom, 200));
+      const fromBottom = window.innerHeight - r.top;
+      const fromRight = window.innerWidth - r.left;
+      // Consider only elements in a 240px band from edges
+      if (fromBottom > 0 && r.top >= window.innerHeight - 240) {
+        bottom = Math.max(bottom, Math.min(fromBottom, 240));
+      }
+      if (fromRight > 0 && r.left >= window.innerWidth - 240) {
+        right = Math.max(right, Math.min(fromRight, 240));
       }
     }
   }
-  return inset;
+  return { bottom, right };
 }
 
 function renderSkeleton(): string {
