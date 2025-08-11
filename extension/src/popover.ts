@@ -26,6 +26,25 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   root.innerHTML = renderSkeleton();
   document.body.appendChild(root);
 
+  // Wiring: chip selection and meter update
+  const fill = root.querySelector<HTMLDivElement>('.bd-meter .fill');
+  const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.bd-chip'));
+  const modeToProgress: Record<string, number> = {
+    'polite-firm': 0.33,
+    'confident': 0.66,
+    'no-nonsense': 1.0,
+  };
+  const selectMode = (id: string) => {
+    chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
+    const pct = Math.round((modeToProgress[id] ?? 0.66) * 100);
+    if (fill) fill.style.width = `${pct}%`;
+  };
+  chips.forEach((chip) => {
+    chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
+  });
+  // default selected
+  selectMode('confident');
+
   const reposition = () => {
     const rect = anchorEl.getBoundingClientRect();
     // Recompute width responsively each time in case of resize
@@ -122,10 +141,16 @@ function renderSkeleton(): string {
     <div class="bd-title">Choose your tone</div>
     <div class="bd-badge">MVP</div>
   </div>
-  <div class="bd-modes">
-    <button data-mode="polite-firm" class="bd-chip pf">Polite Firm</button>
-    <button data-mode="confident" class="bd-chip cf">Confident</button>
-    <button data-mode="no-nonsense" class="bd-chip nn">No‑Nonsense</button>
+  <div class="bd-controls">
+    <div class="bd-modes">
+      <button data-mode="polite-firm" class="bd-chip pf">Polite Firm</button>
+      <button data-mode="confident" class="bd-chip cf">Confident</button>
+      <button data-mode="no-nonsense" class="bd-chip nn">No‑Nonsense</button>
+    </div>
+    <div class="bd-meter" aria-hidden="true">
+      <div class="track"><div class="fill" style="width:66%"></div></div>
+      <div class="labels"><span>Soft</span><span>Boss</span><span>Max</span></div>
+    </div>
   </div>
   <div class="bd-options">
     <div class="bd-card">
