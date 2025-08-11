@@ -12,7 +12,8 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   root.className = 'bossdial-popover';
   Object.assign(root.style, {
     position: 'fixed',
-    width: '280px',
+    maxWidth: `${Math.max(260, Math.min(320, window.innerWidth - VIEWPORT_MARGIN * 2))}px`,
+    width: 'calc(min(320px, 100vw - 16px))',
     background: '#FFFFFF',
     border: '1px solid #E5E7EB',
     borderRadius: '12px',
@@ -27,7 +28,10 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
 
   const reposition = () => {
     const rect = anchorEl.getBoundingClientRect();
-    const popW = root.offsetWidth;
+    // Recompute width responsively each time in case of resize
+    const maxWidth = Math.max(260, Math.min(320, window.innerWidth - VIEWPORT_MARGIN * 2));
+    root.style.maxWidth = `${maxWidth}px`;
+    const popW = Math.min(root.offsetWidth, maxWidth);
     const popH = root.offsetHeight;
     const bottomInset = getFixedBottomInset();
 
