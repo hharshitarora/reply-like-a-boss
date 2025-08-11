@@ -27,17 +27,17 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   document.body.appendChild(root);
 
   // Wiring: chip selection and meter update
-  const fill = root.querySelector<HTMLDivElement>('.bd-meter .fill');
+  const needle = root.querySelector<SVGElement>('.bd-gauge .needle');
   const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.bd-chip'));
-  const modeToProgress: Record<string, number> = {
-    'polite-firm': 0.33,
-    'confident': 0.66,
-    'no-nonsense': 1.0,
+  const modeToAngle: Record<string, number> = {
+    'polite-firm': -35,
+    'confident': 0,
+    'no-nonsense': 35,
   };
   const selectMode = (id: string) => {
     chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
-    const pct = Math.round((modeToProgress[id] ?? 0.66) * 100);
-    if (fill) fill.style.width = `${pct}%`;
+    const angle = modeToAngle[id] ?? 0;
+    if (needle) needle.style.transform = `rotate(${angle}deg)`;
   };
   chips.forEach((chip) => {
     chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
@@ -147,9 +147,31 @@ function renderSkeleton(): string {
       <button data-mode="confident" class="bd-chip cf">Confident</button>
       <button data-mode="no-nonsense" class="bd-chip nn">No‑Nonsense</button>
     </div>
-    <div class="bd-meter" aria-hidden="true">
-      <div class="track"><div class="fill" style="width:66%"></div></div>
-      <div class="labels"><span>Soft</span><span>Boss</span><span>Max</span></div>
+    <div class="bd-gauge" aria-hidden="true">
+      <svg width="140" height="80" viewBox="0 0 140 80" xmlns="http://www.w3.org/2000/svg">
+        <!-- Base ring -->
+        <path class="ring" d="M20 70 A50 50 0 0 1 120 70" fill="none" stroke="#E5E7EB" stroke-width="10"/>
+        <!-- Gradient arc -->
+        <defs>
+          <linearGradient id="bdgrad" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stop-color="#14B8A6"/>
+            <stop offset="50%" stop-color="#4F46E5"/>
+            <stop offset="100%" stop-color="#F97316"/>
+          </linearGradient>
+        </defs>
+        <path d="M28 70 A42 42 0 0 1 112 70" fill="none" stroke="url(#bdgrad)" stroke-width="10" stroke-linecap="round"/>
+        <!-- Ticks -->
+        <g class="tick">
+          <line x1="28" y1="70" x2="38" y2="68"/>
+          <line x1="70" y1="62" x2="70" y2="56"/>
+          <line x1="112" y1="70" x2="102" y2="68"/>
+        </g>
+        <!-- Needle -->
+        <g class="needle" transform="rotate(0 70 70)">
+          <line x1="70" y1="70" x2="70" y2="38" stroke="#111827" stroke-width="5" stroke-linecap="round"/>
+          <circle class="cap" cx="70" cy="70" r="6" />
+        </g>
+      </svg>
     </div>
   </div>
   <div class="bd-options">

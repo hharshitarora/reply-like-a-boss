@@ -62,10 +62,13 @@
 .bd-chip.selected { box-shadow: 0 0 0 3px #C7D2FE; }
 
 /* Meter */
-.bd-meter { display: grid; gap: 4px; min-width: 140px; }
-.bd-meter .track { position: relative; width: 140px; height: 10px; border-radius: 999px; background: var(--bd-neutral-100); border: 1px solid var(--bd-neutral-200); overflow: hidden; }
-.bd-meter .fill { position: absolute; left: 0; top: 0; height: 100%; width: 66%; border-radius: inherit; background: linear-gradient(90deg, #14B8A6 0%, #4F46E5 50%, #F97316 100%); transition: width 120ms ease; }
-.bd-meter .labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--bd-neutral-500); }
+/* Analog gauge */
+.bd-gauge { min-width: 140px; height: 80px; display: flex; align-items: center; justify-content: center; }
+.bd-gauge svg { display: block; overflow: visible; }
+.bd-gauge .needle { transform-origin: 70px 70px; transition: transform 180ms ease-out; }
+.bd-gauge .tick { stroke: #CBD5E1; stroke-width: 3; stroke-linecap: round; }
+.bd-gauge .ring { filter: drop-shadow(0 1px 2px rgba(0,0,0,0.08)); }
+.bd-gauge .cap { fill: var(--bd-neutral-900); }
 
 /* Cards */
 .bd-options { display: grid; gap: 10px; }
