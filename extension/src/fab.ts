@@ -32,7 +32,7 @@ export function injectFab(targetEl: HTMLElement) {
 
   const onClick = (ev: MouseEvent) => {
     ev.stopPropagation();
-    openPopover({ anchorRect: fab.getBoundingClientRect(), targetEl });
+    openPopover({ anchorEl: fab, targetEl });
   };
   fab.addEventListener('click', onClick, { passive: true });
 
