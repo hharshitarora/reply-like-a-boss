@@ -1,5 +1,6 @@
 import { getSelectedText, replaceSelectedText, UndoHandle } from './selection';
 import { mockRewrite, ModeId } from './rewriteMock';
+import { isSlack, replaceSelectionInSlack } from './slackAdapter';
 type OpenPopoverArgs = {
   anchorEl: HTMLElement;
   targetEl: HTMLElement;
@@ -40,9 +41,16 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
 
   function renderOptions() {
     const selected = getSelectedText(targetEl);
+    const cardA = optAText?.closest('.bd-card');
+    const cardB = optBText?.closest('.bd-card');
+    cardA?.classList.add('loading');
+    cardB?.classList.add('loading');
+
     const [a, b] = mockRewrite(selected, currentMode);
     if (optAText) optAText.textContent = a;
     if (optBText) optBText.textContent = b;
+    cardA?.classList.remove('loading');
+    cardB?.classList.remove('loading');
     const hasSel = selected.trim().length > 0;
     [btnAReplace, btnBReplace].forEach((b) => b && (b.disabled = !hasSel));
   }
@@ -52,7 +60,7 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   }
 
   function handleReplace(text: string, which: 'A' | 'B') {
-    const undo = replaceSelectedText(targetEl, text);
+    const undo = isSlack() ? replaceSelectionInSlack(text) : replaceSelectedText(targetEl, text);
     lastUndo = undo;
     if (which === 'A' && btnAUndo) btnAUndo.disabled = !undo;
     if (which === 'B' && btnBUndo) btnBUndo.disabled = !undo;
@@ -152,6 +160,27 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
     }
   };
   document.addEventListener('keydown', onKey, true);
+
+  // Basic keyboard navigation
+  const focusables = Array.from(root.querySelectorAll<HTMLElement>('.bd-chip, .btn'));
+  let focusIndex = 0;
+  function focusAt(i: number) {
+    focusIndex = Math.max(0, Math.min(i, focusables.length - 1));
+    focusables[focusIndex]?.focus();
+  }
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); focusAt(focusIndex + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); focusAt(focusIndex - 1); }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const dir = e.shiftKey ? -1 : 1;
+      focusAt(focusIndex + dir);
+    }
+    if (e.key === 'Enter') {
+      const el = focusables[focusIndex];
+      if (el instanceof HTMLButtonElement) el.click();
+    }
+  });
 }
 
 export function closePopover() {

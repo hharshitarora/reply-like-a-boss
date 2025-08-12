@@ -1,3 +1,5 @@
+import type { UndoHandle } from './selection';
+
 export function isSlack(): boolean {
   return location.host.endsWith('slack.com');
 }
@@ -14,6 +16,29 @@ export function getActiveEditor(): HTMLElement | null {
     if (el) return el;
   }
   return null;
+}
+
+export function replaceSelectionInSlack(newText: string): UndoHandle | null {
+  const editor = getActiveEditor();
+  if (!editor) return null;
+
+  const originalHTML = editor.innerHTML;
+  try {
+    // Prefer execCommand for contenteditable to trigger Slack's handlers
+    const done = document.execCommand('insertText', false, newText);
+    if (!done) {
+      // fallback to manual range replace
+      const sel = document.getSelection();
+      if (!sel || sel.rangeCount === 0) return null;
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(document.createTextNode(newText));
+    }
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    return { undo: () => { editor.innerHTML = originalHTML; editor.dispatchEvent(new Event('input', { bubbles: true })); } };
+  } catch {
+    return null;
+  }
 }
 
 

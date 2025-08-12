@@ -87,6 +87,19 @@
   padding: 12px;
   background: #FFFFFF;
 }
+.bd-card.loading .bd-card-text {
+  position: relative; color: transparent;
+}
+.bd-card.loading .bd-card-text::after {
+  content: ""; display: block; height: 14px; width: 80%;
+  background: linear-gradient(90deg, #F3F4F6 0%, #E5E7EB 50%, #F3F4F6 100%);
+  background-size: 200% 100%; border-radius: 6px;
+  animation: bd-shimmer 900ms linear infinite;
+}
+@keyframes bd-shimmer {
+  0% { background-position: 0% 0; }
+  100% { background-position: -200% 0; }
+}
 .bd-card-title { font-weight: 700; color: var(--bd-neutral-900); margin-bottom: 6px; font-size: 16px; }
 .bd-card-text { color: var(--bd-neutral-700); font-size: 14px; }
 .bd-card-actions { display: flex; gap: 8px; margin-top: 8px; }
