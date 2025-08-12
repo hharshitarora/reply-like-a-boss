@@ -33,7 +33,8 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   const modeToAngle: Record<string, number> = {
     'polite-firm': -35,
     'confident': 0,
-    'no-nonsense': 170,
+    // Aim for the rightmost end of the arc (avoid going downward)
+    'no-nonsense': 85,
   };
   const selectMode = (id: string) => {
     chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
