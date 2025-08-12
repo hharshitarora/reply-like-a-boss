@@ -27,17 +27,19 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   document.body.appendChild(root);
 
   // Wiring: chip selection and meter update
+  const gauge = root.querySelector<HTMLDivElement>('.bd-gauge');
   const needle = root.querySelector<SVGElement>('.bd-gauge .needle');
   const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.bd-chip'));
   const modeToAngle: Record<string, number> = {
     'polite-firm': -35,
     'confident': 0,
-    'no-nonsense': 35,
+    'no-nonsense': 170,
   };
   const selectMode = (id: string) => {
     chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
     const angle = modeToAngle[id] ?? 0;
     if (needle) needle.style.transform = `rotate(${angle}deg)`;
+    if (gauge) gauge.classList.toggle('fire-on', id === 'no-nonsense');
   };
   chips.forEach((chip) => {
     chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
@@ -160,6 +162,8 @@ function renderSkeleton(): string {
           </linearGradient>
         </defs>
         <path d="M28 70 A42 42 0 0 1 112 70" fill="none" stroke="url(#bdgrad)" stroke-width="10" stroke-linecap="round"/>
+        <!-- Fire overlay path (same arc) -->
+        <path class="fire" d="M28 70 A42 42 0 0 1 112 70" fill="none" stroke="#F97316" stroke-linecap="round"/>
         <!-- Ticks -->
         <g class="tick">
           <line x1="28" y1="70" x2="38" y2="68"/>
