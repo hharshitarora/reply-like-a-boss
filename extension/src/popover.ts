@@ -1,3 +1,5 @@
+import { getSelectedText, replaceSelectedText, UndoHandle } from './selection';
+import { mockRewrite, ModeId } from './rewriteMock';
 type OpenPopoverArgs = {
   anchorEl: HTMLElement;
   targetEl: HTMLElement;
@@ -36,17 +38,60 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
     // Aim for the rightmost end of the arc (avoid going downward)
     'no-nonsense': 85,
   };
+  let currentMode: ModeId = 'confident';
+  let lastUndo: UndoHandle | null = null;
   const selectMode = (id: string) => {
     chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
     const angle = modeToAngle[id] ?? 0;
     if (needle) needle.style.transform = `rotate(${angle}deg)`;
     if (gauge) gauge.classList.toggle('fire-on', id === 'no-nonsense');
+    currentMode = (id as ModeId) || 'confident';
+    renderOptions();
   };
   chips.forEach((chip) => {
     chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
   });
   // default selected
   selectMode('confident');
+
+  // Options rendering and actions
+  const optAText = root.querySelector<HTMLElement>('[data-opt="A-text"]');
+  const optBText = root.querySelector<HTMLElement>('[data-opt="B-text"]');
+  const btnAReplace = root.querySelector<HTMLButtonElement>('[data-opt="A-replace"]');
+  const btnBReplace = root.querySelector<HTMLButtonElement>('[data-opt="B-replace"]');
+  const btnACopy = root.querySelector<HTMLButtonElement>('[data-opt="A-copy"]');
+  const btnBCopy = root.querySelector<HTMLButtonElement>('[data-opt="B-copy"]');
+  const btnAUndo = root.querySelector<HTMLButtonElement>('[data-opt="A-undo"]');
+  const btnBUndo = root.querySelector<HTMLButtonElement>('[data-opt="B-undo"]');
+
+  function renderOptions() {
+    const selected = getSelectedText(targetEl);
+    const [a, b] = mockRewrite(selected, currentMode);
+    if (optAText) optAText.textContent = a;
+    if (optBText) optBText.textContent = b;
+    const hasSel = selected.trim().length > 0;
+    [btnAReplace, btnBReplace].forEach((b) => b && (b.disabled = !hasSel));
+  }
+
+  async function handleCopy(text: string) {
+    try { await navigator.clipboard.writeText(text); } catch {}
+  }
+
+  function handleReplace(text: string, which: 'A' | 'B') {
+    const undo = replaceSelectedText(targetEl, text);
+    lastUndo = undo;
+    if (which === 'A' && btnAUndo) btnAUndo.disabled = !undo;
+    if (which === 'B' && btnBUndo) btnBUndo.disabled = !undo;
+  }
+
+  btnACopy?.addEventListener('click', () => optAText && handleCopy(optAText.textContent || ''));
+  btnBCopy?.addEventListener('click', () => optBText && handleCopy(optBText.textContent || ''));
+  btnAReplace?.addEventListener('click', () => optAText && handleReplace(optAText.textContent || '', 'A'));
+  btnBReplace?.addEventListener('click', () => optBText && handleReplace(optBText.textContent || '', 'B'));
+  btnAUndo?.addEventListener('click', () => { lastUndo?.undo(); if (btnAUndo) btnAUndo.disabled = true; });
+  btnBUndo?.addEventListener('click', () => { lastUndo?.undo(); if (btnBUndo) btnBUndo.disabled = true; });
+
+  renderOptions();
 
   const reposition = () => {
     const rect = anchorEl.getBoundingClientRect();
@@ -182,18 +227,20 @@ function renderSkeleton(): string {
   <div class="bd-options">
     <div class="bd-card">
       <div class="bd-card-title">Option A</div>
-      <div class="bd-card-text">Select text in the field to generate rewrites.</div>
+      <div class="bd-card-text" data-opt="A-text">Select text in the field to generate rewrites.</div>
       <div class="bd-card-actions">
-        <button disabled class="btn secondary">Replace</button>
-        <button class="btn">Copy</button>
+        <button disabled class="btn secondary" data-opt="A-replace">Replace</button>
+        <button class="btn" data-opt="A-copy">Copy</button>
+        <button class="btn secondary" data-opt="A-undo" disabled>Undo</button>
       </div>
     </div>
     <div class="bd-card">
       <div class="bd-card-title">Option B</div>
-      <div class="bd-card-text">Select text in the field to generate rewrites.</div>
+      <div class="bd-card-text" data-opt="B-text">Select text in the field to generate rewrites.</div>
       <div class="bd-card-actions">
-        <button disabled class="btn secondary">Replace</button>
-        <button class="btn">Copy</button>
+        <button disabled class="btn secondary" data-opt="B-replace">Replace</button>
+        <button class="btn" data-opt="B-copy">Copy</button>
+        <button class="btn secondary" data-opt="B-undo" disabled>Undo</button>
       </div>
     </div>
   </div>
