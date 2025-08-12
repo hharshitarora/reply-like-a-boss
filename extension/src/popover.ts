@@ -1,6 +1,7 @@
 import { getSelectedText, replaceSelectedText, UndoHandle } from './selection';
 import { mockRewrite, ModeId } from './rewriteMock';
 import { isSlack, replaceSelectionInSlack } from './slackAdapter';
+import { fetchRewrites } from './api';
 type OpenPopoverArgs = {
   anchorEl: HTMLElement;
   targetEl: HTMLElement;
@@ -39,14 +40,34 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   const btnAUndo = root.querySelector<HTMLButtonElement>('[data-opt="A-undo"]');
   const btnBUndo = root.querySelector<HTMLButtonElement>('[data-opt="B-undo"]');
 
-  function renderOptions() {
+  async function renderOptions() {
     const selected = getSelectedText(targetEl);
     const cardA = optAText?.closest('.bd-card');
     const cardB = optBText?.closest('.bd-card');
     cardA?.classList.add('loading');
     cardB?.classList.add('loading');
+    const errorA = cardA?.querySelector<HTMLElement>('.bd-error');
+    const errorB = cardB?.querySelector<HTMLElement>('.bd-error');
+    if (errorA) errorA.remove();
+    if (errorB) errorB.remove();
 
-    const [a, b] = mockRewrite(selected, currentMode);
+    let options: [string, string];
+    try {
+      options = await fetchRewrites(selected, currentMode);
+    } catch {
+      options = mockRewrite(selected, currentMode);
+      // show retry note when API configured but failed
+      if (import.meta.env.VITE_REWRITE_API_URL) {
+        [cardA, cardB].forEach((card) => {
+          const div = document.createElement('div');
+          div.className = 'bd-error';
+          div.textContent = 'Network error. Showing mock. Retry?';
+          card?.appendChild(div);
+        });
+      }
+    }
+
+    const [a, b] = options;
     if (optAText) optAText.textContent = a;
     if (optBText) optBText.textContent = b;
     cardA?.classList.remove('loading');

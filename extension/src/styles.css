@@ -103,6 +103,7 @@
 .bd-card-title { font-weight: 700; color: var(--bd-neutral-900); margin-bottom: 6px; font-size: 16px; }
 .bd-card-text { color: var(--bd-neutral-700); font-size: 14px; }
 .bd-card-actions { display: flex; gap: 8px; margin-top: 8px; }
+.bd-error { color: #B91C1C; font-size: 12px; margin-top: 6px; }
 
 /* Buttons */
 .btn {

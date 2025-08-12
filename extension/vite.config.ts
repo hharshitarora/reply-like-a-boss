@@ -8,6 +8,9 @@ if (!(globalThis as any).crypto) {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_REWRITE_API_URL': JSON.stringify(process.env.VITE_REWRITE_API_URL || ''),
+  },
   build: {
     outDir: 'dist',
     rollupOptions: {
