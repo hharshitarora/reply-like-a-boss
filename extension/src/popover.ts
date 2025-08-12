@@ -28,33 +28,7 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   root.innerHTML = renderSkeleton();
   document.body.appendChild(root);
 
-  // Wiring: chip selection and meter update
-  const gauge = root.querySelector<HTMLDivElement>('.bd-gauge');
-  const needle = root.querySelector<SVGElement>('.bd-gauge .needle');
-  const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.bd-chip'));
-  const modeToAngle: Record<string, number> = {
-    'polite-firm': -35,
-    'confident': 0,
-    // Aim for the rightmost end of the arc (avoid going downward)
-    'no-nonsense': 85,
-  };
-  let currentMode: ModeId = 'confident';
-  let lastUndo: UndoHandle | null = null;
-  const selectMode = (id: string) => {
-    chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
-    const angle = modeToAngle[id] ?? 0;
-    if (needle) needle.style.transform = `rotate(${angle}deg)`;
-    if (gauge) gauge.classList.toggle('fire-on', id === 'no-nonsense');
-    currentMode = (id as ModeId) || 'confident';
-    renderOptions();
-  };
-  chips.forEach((chip) => {
-    chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
-  });
-  // default selected
-  selectMode('confident');
-
-  // Options rendering and actions
+  // Options rendering and actions (define before mode selection to avoid TDZ)
   const optAText = root.querySelector<HTMLElement>('[data-opt="A-text"]');
   const optBText = root.querySelector<HTMLElement>('[data-opt="B-text"]');
   const btnAReplace = root.querySelector<HTMLButtonElement>('[data-opt="A-replace"]');
@@ -91,7 +65,31 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   btnAUndo?.addEventListener('click', () => { lastUndo?.undo(); if (btnAUndo) btnAUndo.disabled = true; });
   btnBUndo?.addEventListener('click', () => { lastUndo?.undo(); if (btnBUndo) btnBUndo.disabled = true; });
 
-  renderOptions();
+  // Wiring: chip selection and meter update (after options defined)
+  const gauge = root.querySelector<HTMLDivElement>('.bd-gauge');
+  const needle = root.querySelector<SVGElement>('.bd-gauge .needle');
+  const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.bd-chip'));
+  const modeToAngle: Record<string, number> = {
+    'polite-firm': -35,
+    'confident': 0,
+    // Aim for the rightmost end of the arc (avoid going downward)
+    'no-nonsense': 85,
+  };
+  let currentMode: ModeId = 'confident';
+  let lastUndo: UndoHandle | null = null;
+  const selectMode = (id: string) => {
+    chips.forEach(c => c.classList.toggle('selected', c.dataset.mode === id));
+    const angle = modeToAngle[id] ?? 0;
+    if (needle) needle.style.transform = `rotate(${angle}deg)`;
+    if (gauge) gauge.classList.toggle('fire-on', id === 'no-nonsense');
+    currentMode = (id as ModeId) || 'confident';
+    renderOptions();
+  };
+  chips.forEach((chip) => {
+    chip.addEventListener('click', () => selectMode(chip.dataset.mode || 'confident'));
+  });
+  // default selected
+  selectMode('confident');
 
   const reposition = () => {
     const rect = anchorEl.getBoundingClientRect();
