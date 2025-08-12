@@ -32,7 +32,8 @@ export default async function handler(req: Request): Promise<Response> {
 }
 
 async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[string, string]> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  // Edge runtime may not have Node typings; read from globalThis to avoid TS errors
+  const apiKey = (globalThis as any)?.process?.env?.OPENAI_API_KEY as string | undefined;
   if (!apiKey) throw new Error('Missing OPENAI_API_KEY');
 
   const system = buildSystemPrompt(mode);
