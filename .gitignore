@@ -15,3 +15,6 @@ yarn-error.log*
 # Env
 .env
 .env.*
+
+# Local secrets
+secrets/
