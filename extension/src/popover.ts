@@ -81,10 +81,21 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   }
 
   function handleReplace(text: string, which: 'A' | 'B') {
+    // Enforce simple client caps
+    const todayKey = `bd-day-${new Date().toISOString().slice(0,10)}`;
+    const sessionCount = Number(localStorage.getItem('bd-session-count') || '0');
+    const dayCount = Number(localStorage.getItem(todayKey) || '0');
+    if (sessionCount >= 5 || dayCount >= 50) {
+      alert('Daily/session limit reached.');
+      return;
+    }
     const undo = isSlack() ? replaceSelectionInSlack(text) : replaceSelectedText(targetEl, text);
     lastUndo = undo;
     if (which === 'A' && btnAUndo) btnAUndo.disabled = !undo;
     if (which === 'B' && btnBUndo) btnBUndo.disabled = !undo;
+    // Increment counters
+    localStorage.setItem('bd-session-count', String(sessionCount + 1));
+    localStorage.setItem(todayKey, String(dayCount + 1));
   }
 
   btnACopy?.addEventListener('click', () => optAText && handleCopy(optAText.textContent || ''));

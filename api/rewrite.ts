@@ -9,6 +9,16 @@ const corsHeaders = {
 };
 
 export default async function handler(req: Request): Promise<Response> {
+  // Optional invite code gate
+  const inviteEnv = ((globalThis as any)?.process?.env?.INVITE_CODES as string | undefined) || '';
+  if (inviteEnv) {
+    const provided = req.headers.get('x-invite-code') || '';
+    const allowedSet = new Set(inviteEnv.split(',').map((s) => s.trim()).filter(Boolean));
+    if (!allowedSet.has(provided)) {
+      return json({ error: 'Forbidden' }, 403);
+    }
+  }
+
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
