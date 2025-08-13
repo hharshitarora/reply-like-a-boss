@@ -4,7 +4,7 @@ const API_URL = (import.meta as any).env?.VITE_REWRITE_API_URL as string | undef
 
 export async function fetchRewrites(input: string, mode: ModeId, signal?: AbortSignal): Promise<[string, string]> {
   if (!API_URL) throw new Error('API not configured');
-  const res = await fetch(API_URL + '/rewrite', {
+  const res = await fetch(API_URL.replace(/\/$/, '') + '/api/rewrite', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ input, mode }),
