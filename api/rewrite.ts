@@ -27,7 +27,7 @@ export default async function handler(req: Request): Promise<Response> {
     const options = await generateWithOpenAI(input, mode);
     return json({ options }, 200);
   } catch (err) {
-    return json({ error: 'Upstream error' }, 502);
+    return json({ error: 'Upstream error', detail: (err as Error)?.message || 'unknown' }, 502);
   }
 }
 
@@ -55,7 +55,10 @@ async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[s
       ],
     }),
   });
-  if (!res.ok) throw new Error('OpenAI error');
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`OpenAI ${res.status}: ${body}`);
+  }
   const data = await res.json();
   const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
   const a = (choices[0]?.message?.content || '').trim();
