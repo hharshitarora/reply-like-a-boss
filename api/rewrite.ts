@@ -1,22 +1,40 @@
-export const config = { runtime: 'edge' };
+export const config = { runtime: 'nodejs18.x' };
+import { getAuth, getDb } from './_firebaseAdmin';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
+// Include custom invite header in CORS allow list so the extension can pass it
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-invite-code',
 };
 
 export default async function handler(req: Request): Promise<Response> {
-  // Optional invite code gate
-  const inviteEnv = ((globalThis as any)?.process?.env?.INVITE_CODES as string | undefined) || '';
-  if (inviteEnv) {
-    const provided = req.headers.get('x-invite-code') || '';
-    const allowedSet = new Set(inviteEnv.split(',').map((s) => s.trim()).filter(Boolean));
-    if (!allowedSet.has(provided)) {
-      return json({ error: 'Forbidden' }, 403);
-    }
+  // Auth (secure via firebase-admin verifyIdToken)
+  const authHeader = req.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401);
+  let decoded: any;
+  try { decoded = await getAuth().verifyIdToken(token); } catch { return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401); }
+  const uid: string = decoded.uid;
+  const email: string | undefined = decoded.email;
+
+  // Firestore invite claim / validation
+  const db = getDb();
+  const providedInvite = (req.headers.get('x-invite-code') || '').trim();
+  if (!providedInvite) return json({ error: 'Missing invite', code: 'INVITE_REQUIRED' }, 403);
+  const inviteRef = db.collection('invites').doc(providedInvite);
+  const snap = await inviteRef.get();
+  if (!snap.exists) return json({ error: 'Invalid invite', code: 'INVALID_INVITE' }, 403);
+  const data = snap.data() as any;
+  if (data.status === 'revoked') return json({ error: 'Invite revoked', code: 'INVITE_REVOKED' }, 403);
+  const assigned = data.assignedToEmail as string | undefined;
+  // If unassigned, claim it with this email (if email present)
+  if (!assigned && email) {
+    await inviteRef.set({ ...data, assignedToEmail: email, claimedAt: Date.now(), status: 'active' }, { merge: true });
+  } else if (assigned && email && assigned !== email) {
+    return json({ error: 'Invite belongs to another user', code: 'INVITE_MISMATCH' }, 403);
   }
 
   if (req.method === 'OPTIONS') {
@@ -24,20 +42,28 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405);
+    return json({ error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }, 405);
   }
 
   let body: Body | null = null;
   try { body = (await req.json()) as Body; } catch {}
   const input = (body?.input || '').toString();
   const mode = (body?.mode || 'confident') as Body['mode'];
-  if (!input) return json({ error: 'Missing input' }, 400);
+  if (!input) return json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400);
 
   try {
+    // Usage enforcement (simple non-atomic counter)
+    const dayKey = new Date().toISOString().slice(0,10);
+    const usageRef = db.collection('usageDaily').doc(`${uid}_${dayKey}`);
+    const usageSnap = await usageRef.get();
+    let count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
+    const DAY_LIMIT = 50;
+    if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
+    await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
     const options = await generateWithOpenAI(input, mode);
-    return json({ options }, 200);
+    return json({ options, remaining: Math.max(0, DAY_LIMIT - (count + 1)) }, 200);
   } catch (err) {
-    return json({ error: 'Upstream error', detail: (err as Error)?.message || 'unknown' }, 502);
+  return json({ error: 'Upstream error', code: 'UPSTREAM', detail: (err as Error)?.message || 'unknown' }, 502);
   }
 }
 
@@ -91,6 +117,7 @@ function label(mode: Body['mode']): string {
     case 'polite-firm': return 'polite but firm';
     case 'confident': return 'confident and direct';
     case 'no-nonsense': return 'no‑nonsense and highly concise';
+    default: return 'confident and direct';
   }
 }
 

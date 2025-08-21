@@ -2,6 +2,7 @@ import { getSelectedText, replaceSelectedText, UndoHandle } from './selection';
 import { mockRewrite, ModeId } from './rewriteMock';
 import { isSlack, replaceSelectionInSlack } from './slackAdapter';
 import { fetchRewrites } from './api';
+import { incrementUsage, isAtOrOverLimit, remainingString, readUsage } from './usage';
 type OpenPopoverArgs = {
   anchorEl: HTMLElement;
   targetEl: HTMLElement;
@@ -80,22 +81,39 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
     try { await navigator.clipboard.writeText(text); } catch {}
   }
 
+  function updateUsageBadge() {
+    const badge = root.querySelector<HTMLElement>('.bd-usage');
+    if (badge) badge.textContent = remainingString();
+  }
+
+  function maybeWarn() {
+    const u = readUsage();
+    const warnZone = u.session >= u.sessionLimit - 1 || u.day >= u.dayLimit - 5;
+    if (warnZone) {
+      const area = root.querySelector('.bd-warnings');
+      if (area && !area.querySelector('.bd-warn')) {
+        const div = document.createElement('div');
+        div.className = 'bd-warn';
+        div.textContent = isAtOrOverLimit() ? 'Limit reached. Upgrade coming soon.' : 'Approaching limit.';
+        area.appendChild(div);
+      }
+    }
+  }
+
   function handleReplace(text: string, which: 'A' | 'B') {
-    // Enforce simple client caps
-    const todayKey = `bd-day-${new Date().toISOString().slice(0,10)}`;
-    const sessionCount = Number(localStorage.getItem('bd-session-count') || '0');
-    const dayCount = Number(localStorage.getItem(todayKey) || '0');
-    if (sessionCount >= 5 || dayCount >= 50) {
+    if (isAtOrOverLimit()) {
       alert('Daily/session limit reached.');
+      updateUsageBadge();
+      maybeWarn();
       return;
     }
     const undo = isSlack() ? replaceSelectionInSlack(text) : replaceSelectedText(targetEl, text);
     lastUndo = undo;
     if (which === 'A' && btnAUndo) btnAUndo.disabled = !undo;
     if (which === 'B' && btnBUndo) btnBUndo.disabled = !undo;
-    // Increment counters
-    localStorage.setItem('bd-session-count', String(sessionCount + 1));
-    localStorage.setItem(todayKey, String(dayCount + 1));
+    incrementUsage();
+    updateUsageBadge();
+    maybeWarn();
   }
 
   btnACopy?.addEventListener('click', () => optAText && handleCopy(optAText.textContent || ''));
@@ -170,6 +188,8 @@ export function openPopover({ anchorEl, targetEl }: OpenPopoverArgs) {
   };
 
   reposition();
+  updateUsageBadge();
+  maybeWarn();
 
   const onDocClick = (ev: MouseEvent) => {
     if (!root.contains(ev.target as Node) && ev.target !== anchorEl) {
@@ -247,6 +267,7 @@ function renderSkeleton(): string {
   <div class="bd-header">
     <div class="bd-title">Choose your tone</div>
     <div class="bd-badge">MVP</div>
+  <div class="bd-usage" title="Remaining rewrites">–</div>
   </div>
   <div class="bd-controls">
     <div class="bd-modes">
@@ -303,6 +324,7 @@ function renderSkeleton(): string {
       </div>
     </div>
   </div>
+  <div class="bd-warnings" style="margin-top:6px"></div>
   `;
 }
 

@@ -1,11 +1,10 @@
 import { injectFab } from './fab';
 import { detectEditors } from './detectEditors';
+import { initUsageStorage } from './usage';
 
 function main() {
-  // Initialize client caps counters
-  const todayKey = `bd-day-${new Date().toISOString().slice(0,10)}`;
-  if (!localStorage.getItem('bd-session-count')) localStorage.setItem('bd-session-count', '0');
-  if (!localStorage.getItem(todayKey)) localStorage.setItem(todayKey, '0');
+  // Initialize client caps counters (soft enforcement only)
+  initUsageStorage();
 
   const teardown = detectEditors({
     onFocus: (el) => injectFab(el),
