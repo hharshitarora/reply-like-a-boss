@@ -1,4 +1,4 @@
-export const config = { runtime: 'nodejs18.x' };
+export const config = { runtime: 'nodejs' };
 import { getAuth, getDb } from './_firebaseAdmin';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
