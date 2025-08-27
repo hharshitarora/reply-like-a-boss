@@ -1,4 +1,4 @@
-export const config = { runtime: 'nodejs' };
+export const config = { runtime: 'edge' };
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
