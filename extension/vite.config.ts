@@ -1,15 +1,12 @@
-import { webcrypto as nodeCrypto } from 'node:crypto';
 import { defineConfig } from 'vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
-
-// Polyfill Web Crypto for older Node versions used by Vite during build
-if (!(globalThis as any).crypto) {
-  (globalThis as any).crypto = nodeCrypto as unknown as Crypto;
-}
 
 export default defineConfig({
   define: {
     'import.meta.env.VITE_REWRITE_API_URL': JSON.stringify(process.env.VITE_REWRITE_API_URL || ''),
+    'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(process.env.VITE_FIREBASE_API_KEY || ''),
+    'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(process.env.VITE_FIREBASE_AUTH_DOMAIN || ''),
+    'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(process.env.VITE_FIREBASE_PROJECT_ID || ''),
   },
   build: {
     outDir: 'dist',

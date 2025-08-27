@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "firebase-admin": "^12.5.0"
+    "firebase": "^12.1.0",
+    "firebase-admin": "^12.7.0"
   }
 }
