@@ -34,12 +34,24 @@ export default async function handler(req: Request): Promise<Response> {
   if (bypass && token === 'dev') {
     decoded = { uid: 'local-dev', email: 'dev@example.com' };
   } else {
-    try { decoded = await getAuth().verifyIdToken(token); } catch (e) { return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401); }
+    try { 
+      const auth = getAuth();
+      decoded = await auth.verifyIdToken(token); 
+    } catch (e) { 
+      return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401); 
+    }
   }
   const uid: string = decoded.uid;
   const email: string | undefined = decoded.email;
 
-  const db = bypass ? null : getDb();
+  let db: any = null;
+  if (!bypass) {
+    try {
+      db = getDb();
+    } catch (e) {
+      console.warn('Firebase not configured, usage tracking disabled:', (e as Error).message);
+    }
+  }
 
   // Parse body
   let body: Body | null = null;
@@ -50,13 +62,18 @@ export default async function handler(req: Request): Promise<Response> {
 
   // Usage tracking (non-atomic simple counter)
   let count = 0;
-  if (!bypass) {
-    const dayKey = new Date().toISOString().slice(0,10);
-    const usageRef = (db as any).collection('usageDaily').doc(`${uid}_${dayKey}`);
-    const usageSnap = await usageRef.get();
-    count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
-    if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
-    await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
+  if (!bypass && db) {
+    try {
+      const dayKey = new Date().toISOString().slice(0,10);
+      const usageRef = (db as any).collection('usageDaily').doc(`${uid}_${dayKey}`);
+      const usageSnap = await usageRef.get();
+      count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
+      if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
+      await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
+    } catch (e) {
+      console.warn('Usage tracking failed, continuing without limit:', (e as Error).message);
+      count = 0; // No limit enforcement if tracking fails
+    }
   }
 
   try {
