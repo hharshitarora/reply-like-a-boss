@@ -1,97 +1,94 @@
-export const config = { runtime: 'edge' };
+export const config = { runtime: 'nodejs' };
+
+import { getAuth, getDb } from './_firebaseAdmin.js';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
-// Helper function for JSON responses
-function json(data: any, status = 200) {
+const DAY_LIMIT = 50; // simple per-user per-day request cap
+
+function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 
+    headers: {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-invite-code',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
     }
   });
 }
 
 export default async function handler(req: Request): Promise<Response> {
+  if (req.method === 'OPTIONS') return json({}, 204);
+  if (req.method !== 'POST') return json({ error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }, 405);
+
+  const bypass = process.env.LOCAL_DEV_BYPASS === '1';
+  if (!process.env.OPENAI_API_KEY && !bypass) return json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500);
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT && !bypass) return json({ error: 'Missing FIREBASE_SERVICE_ACCOUNT', code: 'CONFIG_ERROR' }, 500);
+
+  // Auth
+  const authHeader = req.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401);
+  let decoded: any;
+  if (bypass && token === 'dev') {
+    decoded = { uid: 'local-dev', email: 'dev@example.com' };
+  } else {
+    try { decoded = await getAuth().verifyIdToken(token); } catch (e) { return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401); }
+  }
+  const uid: string = decoded.uid;
+  const email: string | undefined = decoded.email;
+
+  const db = bypass ? null : getDb();
+
+  // Parse body
+  let body: Body | null = null;
+  try { body = await req.json() as Body; } catch {}
+  const input = (body?.input || '').toString();
+  const mode = (body?.mode || 'confident') as Body['mode'];
+  if (!input) return json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400);
+
+  // Usage tracking (non-atomic simple counter)
+  let count = 0;
+  if (!bypass) {
+    const dayKey = new Date().toISOString().slice(0,10);
+    const usageRef = (db as any).collection('usageDaily').doc(`${uid}_${dayKey}`);
+    const usageSnap = await usageRef.get();
+    count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
+    if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
+    await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
+  }
+
   try {
-    // Handle CORS preflight
-    if (req.method === 'OPTIONS') {
-      return json({}, 204);
-    }
-
-    if (req.method !== 'POST') {
-      return json({ error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }, 405);
-    }
-
-    // Check environment variables
-    if (!process.env.OPENAI_API_KEY) {
-      return json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500);
-    }
-
-    // Simple invite code validation using environment variable list
-    const providedInvite = (req.headers.get('x-invite-code') || '').trim();
-    if (!providedInvite) return json({ error: 'Missing invite', code: 'INVITE_REQUIRED' }, 403);
-    
-    const validCodes = (process.env.INVITE_CODES || '').split(',').map(code => code.trim());
-    if (!validCodes.includes(providedInvite)) {
-      return json({ error: 'Invalid invite', code: 'INVALID_INVITE' }, 403);
-    }
-
-    // For now, skip Firebase auth to get basic functionality working
-    // const authHeader = req.headers.get('authorization') || '';
-    // const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    // if (!token) return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401);
-
-    // Parse request body
-    let body: Body | null = null;
-    try { body = (await req.json()) as Body; } catch {}
-    const input = (body?.input || '').toString();
-    const mode = (body?.mode || 'confident') as Body['mode'];
-    if (!input) return json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400);
-
-    // Generate response
-    const options = await generateWithOpenAI(input, mode);
-    return json({ options }, 200);
-    
+  const options = await generateWithOpenAI(input, mode, bypass);
+  const remaining = bypass ? DAY_LIMIT : Math.max(0, DAY_LIMIT - (count + 1));
+  return json({ options, remaining });
   } catch (err) {
-    return json({ 
-      error: 'Server error', 
-      code: 'INTERNAL_ERROR',
-      detail: err instanceof Error ? err.message : 'Unknown error'
-    }, 500);
+    return json({ error: 'Upstream error', code: 'UPSTREAM', detail: (err as Error).message || 'unknown' }, 502);
   }
 }
 
-async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[string, string]> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('Missing OPENAI_API_KEY');
-
+async function generateWithOpenAI(input: string, mode: Body['mode'], bypass = false): Promise<[string, string]> {
+  if (bypass) {
+    return [
+      `[DEV MOCK ${mode}] ${input}`,
+      `[DEV MOCK ALT ${mode}] ${input}`
+    ];
+  }
+  const apiKey = process.env.OPENAI_API_KEY!;
   const system = buildSystemPrompt(mode);
   const user = `Rewrite this message. Keep meaning, be ${label(mode)}.\n\n"""${input}"""`;
-
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       model: 'gpt-4o-mini',
       temperature: 0.6,
       n: 2,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
+      messages: [ { role: 'system', content: system }, { role: 'user', content: user } ]
+    })
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`OpenAI ${res.status}: ${body}`);
-  }
+  if (!res.ok) throw new Error(`OpenAI ${res.status}`);
   const data = await res.json();
   const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
   const a = (choices[0]?.message?.content || '').trim();
@@ -104,11 +101,9 @@ function buildSystemPrompt(mode: Body['mode']): string {
   const rules: Record<Body['mode'], string> = {
     'polite-firm': 'Be polite but assertive. Use professional language that conveys confidence without being aggressive.',
     'confident': 'Be direct and confident. Use clear, authoritative language that shows expertise and decisiveness.',
-    'no-nonsense': 'Be extremely direct and to-the-point. Remove all unnecessary pleasantries and get straight to the core message.',
+    'no-nonsense': 'Be extremely direct and to-the-point. Remove all unnecessary pleasantries and get straight to the core message.'
   };
   return `${base}\n\nStyle: ${rules[mode]}`;
 }
 
-function label(mode: Body['mode']): string {
-  return mode === 'polite-firm' ? 'polite but firm' : mode;
-}
+function label(mode: Body['mode']): string { return mode === 'polite-firm' ? 'polite but firm' : mode; }
