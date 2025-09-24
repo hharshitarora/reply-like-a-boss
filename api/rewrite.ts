@@ -1,5 +1,15 @@
 export const config = { runtime: 'nodejs' };
 
+// Simple Response polyfill for Node.js environments
+if (typeof globalThis.Response === 'undefined') {
+  globalThis.Response = class Response {
+    constructor(public body: string, public init: { status?: number; headers?: Record<string, string> } = {}) {}
+    async json() { return JSON.parse(this.body); }
+    get status() { return this.init.status || 200; }
+    get headers() { return new Map(Object.entries(this.init.headers || {})); }
+  } as any;
+}
+
 import { getAuth, getDb } from './_firebaseAdmin.js';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
@@ -38,10 +48,8 @@ export default async function handler(req: Request): Promise<Response> {
       const auth = getAuth();
       decoded = await auth.verifyIdToken(token); 
     } catch (e) { 
-      console.warn('Firebase auth failed, bypassing auth for this request:', (e as Error).message);
-      // Fallback: extract basic info from JWT without verification (demo mode)
-      const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-      decoded = { uid: payload.user_id || payload.sub || 'demo-user', email: payload.email || 'demo@example.com' };
+      console.warn('Firebase auth failed:', (e as Error).message);
+      return json({ error: 'Authentication failed', code: 'AUTH_FAILED' }, 401);
     }
   }
   const uid: string = decoded.uid;
@@ -53,6 +61,7 @@ export default async function handler(req: Request): Promise<Response> {
       db = getDb();
     } catch (e) {
       console.warn('Firebase not configured, usage tracking disabled:', (e as Error).message);
+      // Continue without database - don't fail the request
     }
   }
 
@@ -63,16 +72,29 @@ export default async function handler(req: Request): Promise<Response> {
   const mode = (body?.mode || 'confident') as Body['mode'];
   if (!input) return json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400);
 
-  // Usage tracking (non-atomic simple counter)
+  // Usage tracking (non-atomic simple counter) with timeout protection
   let count = 0;
   if (!bypass && db) {
     try {
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise<never>((_, reject) => 
+        setTimeout(() => reject(new Error('Usage tracking timeout')), 5000)
+      );
+      
       const dayKey = new Date().toISOString().slice(0,10);
       const usageRef = (db as any).collection('usageDaily').doc(`${uid}_${dayKey}`);
-      const usageSnap = await usageRef.get();
-      count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
-      if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
-      await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
+      
+      const trackingPromise = (async (): Promise<Response | null> => {
+        const usageSnap = await usageRef.get();
+        count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
+        if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
+        await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
+        return null;
+      })();
+      
+      const result = await Promise.race([trackingPromise, timeoutPromise]);
+      if (result) return result; // Return early if limit exceeded
+      
     } catch (e) {
       console.warn('Usage tracking failed, continuing without limit:', (e as Error).message);
       count = 0; // No limit enforcement if tracking fails
@@ -95,10 +117,17 @@ async function generateWithOpenAI(input: string, mode: Body['mode'], bypass = fa
       `[DEV MOCK ALT ${mode}] ${input}`
     ];
   }
+  
   const apiKey = process.env.OPENAI_API_KEY!;
   const system = buildSystemPrompt(mode);
   const user = `Rewrite this message. Keep meaning, be ${label(mode)}.\n\n"""${input}"""`;
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  
+  // Add timeout protection for OpenAI API call
+  const timeoutPromise = new Promise<never>((_, reject) => 
+    setTimeout(() => reject(new Error('OpenAI API timeout')), 20000)
+  );
+  
+  const apiPromise = fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
@@ -108,6 +137,8 @@ async function generateWithOpenAI(input: string, mode: Body['mode'], bypass = fa
       messages: [ { role: 'system', content: system }, { role: 'user', content: user } ]
     })
   });
+  
+  const res = await Promise.race([apiPromise, timeoutPromise]);
   if (!res.ok) throw new Error(`OpenAI ${res.status}`);
   const data = await res.json();
   const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
