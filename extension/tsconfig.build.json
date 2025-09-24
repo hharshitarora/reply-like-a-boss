@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "moduleResolution": "Bundler",
+    "module": "ESNext"
+  },
+  "include": ["src/popup.ts", "src/auth.ts"],
+  "exclude": []
+}

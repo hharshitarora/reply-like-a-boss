@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist-api",
+    "rootDir": ".",
+    "module": "NodeNext"
+  },
+  "include": ["api/**/*.ts", "api/**/*.d.ts", "api/_firebaseAdmin.ts"],
+  "exclude": ["node_modules"]
+}

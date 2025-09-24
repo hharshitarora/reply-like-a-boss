@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body {
+            width: 280px;
+            min-height: 160px;
+            margin: 0;
+            padding: 16px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            background: #FFFFFF;
+        }
+        
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        
+        .logo {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            background: linear-gradient(135deg, #4F46E5, #14B8A6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 12px;
+        }
+        
+        .title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1F2937;
+            background: linear-gradient(45deg, #4F46E5, #14B8A6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .status {
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            text-align: center;
+        }
+        
+        .status.loading {
+            background: #FEF3C7;
+            color: #92400E;
+        }
+        
+        .status.authenticated {
+            background: #D1FAE5;
+            color: #065F46;
+        }
+        
+        .status.error {
+            background: #FEE2E2;
+            color: #991B1B;
+        }
+        
+        .auth-button {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #E5E7EB;
+            border-radius: 8px;
+            background: white;
+            color: #374151;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        
+        .auth-button:hover {
+            border-color: #4F46E5;
+            background: #F9FAFB;
+        }
+        
+        .auth-button.primary {
+            background: #4F46E5;
+            border-color: #4F46E5;
+            color: white;
+        }
+        
+        .auth-button.primary:hover {
+            background: #4338CA;
+        }
+        
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            background: #F9FAFB;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+        
+        .user-avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: #E5E7EB;
+        }
+        
+        .user-details {
+            flex: 1;
+        }
+        
+        .user-name {
+            font-size: 14px;
+            font-weight: 500;
+            color: #1F2937;
+        }
+        
+        .user-email {
+            font-size: 12px;
+            color: #6B7280;
+        }
+        
+        .feature-note {
+            font-size: 12px;
+            color: #6B7280;
+            text-align: center;
+            margin-top: 12px;
+            padding: 8px;
+            background: #F9FAFB;
+            border-radius: 6px;
+        }
+        
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="logo">BD</div>
+        <div class="title">Boss Dial</div>
+    </div>
+    
+    <div id="status" class="status loading">
+        Checking authentication...
+    </div>
+    
+    <div id="auth-section" class="hidden">
+        <button id="signInBtn" class="auth-button primary">
+            <span>🚀</span> Sign in with Google
+        </button>
+        <div class="feature-note">
+            Sign in to use AI-powered text rewriting in any editable field on the web.
+        </div>
+    </div>
+    
+    <div id="user-section" class="hidden">
+        <div class="user-info">
+            <img id="userAvatar" class="user-avatar" src="" alt="User">
+            <div class="user-details">
+                <div id="userName" class="user-name"></div>
+                <div id="userEmail" class="user-email"></div>
+            </div>
+        </div>
+        <button id="signOutBtn" class="auth-button">Sign Out</button>
+        <div class="feature-note">
+            You're all set! Click any text field to see the Boss Dial floating action button.
+        </div>
+    </div>
+    
+    <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Boss Dial - Firebase Auth Test</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            max-width: 400px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .title {
+            font-size: 24px;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 8px;
+        }
+        .subtitle {
+            font-size: 14px;
+            color: #6B7280;
+        }
+        .button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+        .btn-google {
+            background: #DB4437;
+            color: white;
+        }
+        .btn-google:hover {
+            background: #C23321;
+        }
+        .btn-google:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            margin-top: 20px;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        .status.success {
+            background: #F0FDF4;
+            color: #15803D;
+            border: 1px solid #BBF7D0;
+        }
+        .status.error {
+            background: #FEF2F2;
+            color: #DC2626;
+            border: 1px solid #FECACA;
+        }
+        .status.info {
+            background: #EFF6FF;
+            color: #2563EB;
+            border: 1px solid #DBEAFE;
+        }
+        .logs {
+            margin-top: 20px;
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 12px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .config-test {
+            margin-top: 20px;
+            font-size: 12px;
+            color: #6B7280;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title">⚡️ Boss Dial</div>
+            <div class="subtitle">Firebase Authentication Test</div>
+        </div>
+        
+        <button id="testConfigBtn" class="button btn-google">
+            🔧 Test Firebase Config
+        </button>
+        
+        <button id="googleSignInBtn" class="button btn-google">
+            📧 Test Google Sign In
+        </button>
+        
+        <div id="status" class="status info" style="display: none;">
+            Ready to test...
+        </div>
+        
+        <div class="config-test">
+            <strong>Current Config:</strong><br>
+            Project ID: reply-like-a-boss<br>
+            Auth Domain: reply-like-a-boss.firebaseapp.com<br>
+            API Key: AIzaSyAS5GZvlo9jlca4fQCmNg-5pXQzdZrNk54
+        </div>
+        
+        <div id="logs" class="logs"></div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    
+    <script>
+        // Logging function
+        function log(message, type = 'info') {
+            console.log(message);
+            const logsDiv = document.getElementById('logs');
+            const timestamp = new Date().toLocaleTimeString();
+            logsDiv.innerHTML += `[${timestamp}] ${message}\n`;
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+        
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.style.display = 'block';
+        }
+        
+        // Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyAS5GZvlo9jlca4fQCmNg-5pXQzdZrNk54",
+            authDomain: "reply-like-a-boss.firebaseapp.com",
+            projectId: "reply-like-a-boss"
+        };
+        
+        let app, auth;
+        
+        // Test Firebase configuration
+        document.getElementById('testConfigBtn').addEventListener('click', async () => {
+            log('🔧 Testing Firebase configuration...');
+            showStatus('Testing Firebase config...', 'info');
+            
+            try {
+                // Initialize Firebase
+                if (!app) {
+                    app = firebase.initializeApp(firebaseConfig);
+                    log('✅ Firebase app initialized successfully');
+                }
+                
+                // Get auth instance
+                auth = firebase.auth();
+                log('✅ Firebase Auth instance created');
+                
+                // Test auth state listener
+                auth.onAuthStateChanged((user) => {
+                    if (user) {
+                        log(`👤 User already signed in: ${user.email}`);
+                        showStatus(`Already signed in as ${user.email}`, 'success');
+                    } else {
+                        log('👤 No user currently signed in');
+                        showStatus('No user signed in - ready to test sign-in', 'info');
+                    }
+                });
+                
+                showStatus('Firebase config test passed!', 'success');
+                
+            } catch (error) {
+                log(`❌ Firebase config error: ${error.message}`);
+                showStatus(`Config error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Test Google Sign In
+        document.getElementById('googleSignInBtn').addEventListener('click', async () => {
+            const btn = document.getElementById('googleSignInBtn');
+            
+            try {
+                log('🔐 Starting Google sign-in test...');
+                showStatus('Starting Google sign-in...', 'info');
+                
+                btn.textContent = 'Signing in...';
+                btn.disabled = true;
+                
+                // Make sure Firebase is initialized
+                if (!auth) {
+                    if (!app) {
+                        app = firebase.initializeApp(firebaseConfig);
+                    }
+                    auth = firebase.auth();
+                }
+                
+                // Create Google provider
+                const provider = new firebase.auth.GoogleAuthProvider();
+                provider.addScope('email');
+                provider.addScope('profile');
+                
+                log('🔗 Created Google auth provider with scopes');
+                
+                // Sign in with popup
+                log('🚀 Opening Google sign-in popup...');
+                const result = await auth.signInWithPopup(provider);
+                const user = result.user;
+                
+                log(`✅ Sign-in successful!`);
+                log(`📧 Email: ${user.email}`);
+                log(`🆔 UID: ${user.uid}`);
+                log(`👤 Display Name: ${user.displayName}`);
+                
+                showStatus(`Success! Signed in as ${user.email}`, 'success');
+                
+                btn.textContent = '✅ Sign-in Successful!';
+                
+            } catch (error) {
+                log(`❌ Sign-in error: ${error.code} - ${error.message}`);
+                
+                if (error.code === 'auth/popup-blocked') {
+                    showStatus('Popup was blocked - please allow popups for this site', 'error');
+                } else if (error.code === 'auth/unauthorized-domain') {
+                    showStatus('Domain not authorized - check Firebase console', 'error');
+                } else {
+                    showStatus(`Sign-in error: ${error.message}`, 'error');
+                }
+                
+                btn.textContent = '📧 Test Google Sign In';
+                btn.disabled = false;
+            }
+        });
+        
+        // Initialize
+        log('🚀 Local Firebase test page loaded');
+        showStatus('Click "Test Firebase Config" first, then try sign-in', 'info');
+    </script>
+</body>
+</html>

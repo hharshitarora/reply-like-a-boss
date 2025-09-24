@@ -1,40 +1,43 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
+import { resolve } from 'path';
 
-export default defineConfig({
-  define: {
-    'import.meta.env.VITE_REWRITE_API_URL': JSON.stringify(process.env.VITE_REWRITE_API_URL || ''),
-    'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(process.env.VITE_FIREBASE_API_KEY || ''),
-    'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(process.env.VITE_FIREBASE_AUTH_DOMAIN || ''),
-    'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(process.env.VITE_FIREBASE_PROJECT_ID || ''),
-  },
-  build: {
-    outDir: 'dist',
-    rollupOptions: {
-      input: {
-        content: 'src/content.ts',
-        background: 'src/background.ts',
-        styles: 'src/styles.css'
-      },
-      output: {
-        entryFileNames: (chunk) => {
-          return `[name].js`;
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  
+  return {
+    define: {
+      'import.meta.env.VITE_REWRITE_API_URL': JSON.stringify(env.VITE_REWRITE_API_URL || ''),
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(env.VITE_FIREBASE_API_KEY || ''),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(env.VITE_FIREBASE_AUTH_DOMAIN || ''),
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(env.VITE_FIREBASE_PROJECT_ID || ''),
+    },
+    build: {
+      outDir: 'dist',
+      rollupOptions: {
+        input: {
+          background: resolve(__dirname, 'src/background.ts'),
+          content: resolve(__dirname, 'src/content.ts'),
+          popup: resolve(__dirname, 'src/popup.ts')
         },
-        assetFileNames: (asset) => {
-          if (asset.name?.endsWith('.css')) return 'styles.css';
-          return `[name][extname]`;
+        output: {
+          entryFileNames: '[name].js',
+          chunkFileNames: '[name].js',
+          assetFileNames: '[name][extname]'
         }
       }
-    }
-  },
-  plugins: [
-    viteStaticCopy({
-      targets: [
-        { src: 'manifest.json', dest: '.' },
-        { src: 'assets/**', dest: 'assets' }
-      ]
-    })
-  ]
+    },
+    plugins: [
+      viteStaticCopy({
+        targets: [
+          { src: 'manifest.json', dest: '.' },
+          { src: 'popup.html', dest: '.' },
+          { src: 'assets/**', dest: 'assets' },
+          { src: 'src/styles.css', dest: '.' }
+        ]
+      })
+    ]
+  };
 });
 
 

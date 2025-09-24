@@ -1,7 +1,8 @@
 {
   "functions": {
     "api/rewrite.ts": {
-      "maxDuration": 30
+      "maxDuration": 10
     }
-  }
+  },
+  "regions": ["iad1"]
 }
