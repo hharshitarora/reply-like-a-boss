@@ -1,7 +1,5 @@
 export const config = { runtime: 'nodejs' };
 
-import { getAuth, getDb } from './_firebaseAdmin.js';
-
 const DAY_LIMIT = 50; // simple per-user per-day request cap
 
 function json(data, status = 200) {
@@ -22,36 +20,11 @@ export default async function handler(req) {
 
   const bypass = process.env.LOCAL_DEV_BYPASS === '1';
   if (!process.env.OPENAI_API_KEY && !bypass) return json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500);
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT && !bypass) return json({ error: 'Missing FIREBASE_SERVICE_ACCOUNT', code: 'CONFIG_ERROR' }, 500);
 
-  // Auth
+  // Simple auth bypass for now - just check for any token
   const authHeader = req.headers.get('authorization') || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token) return json({ error: 'Unauthorized', code: 'UNAUTHENTICATED' }, 401);
-  let decoded;
-  if (bypass && token === 'dev') {
-    decoded = { uid: 'local-dev', email: 'dev@example.com' };
-  } else {
-    try { 
-      const auth = getAuth();
-      decoded = await auth.verifyIdToken(token); 
-    } catch (e) { 
-      console.warn('Firebase auth failed:', e.message);
-      return json({ error: 'Authentication failed', code: 'AUTH_FAILED' }, 401);
-    }
-  }
-  const uid = decoded.uid;
-  const email = decoded.email;
-
-  let db = null;
-  if (!bypass) {
-    try {
-      db = getDb();
-    } catch (e) {
-      console.warn('Firebase not configured, usage tracking disabled:', e.message);
-      // Continue without database - don't fail the request
-    }
-  }
 
   // Parse body
   let body = null;
@@ -60,38 +33,9 @@ export default async function handler(req) {
   const mode = (body?.mode || 'confident');
   if (!input) return json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400);
 
-  // Usage tracking (non-atomic simple counter) with timeout protection
-  let count = 0;
-  if (!bypass && db) {
-    try {
-      // Add timeout to prevent hanging
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Usage tracking timeout')), 5000)
-      );
-      
-      const dayKey = new Date().toISOString().slice(0,10);
-      const usageRef = db.collection('usageDaily').doc(`${uid}_${dayKey}`);
-      
-      const trackingPromise = (async () => {
-        const usageSnap = await usageRef.get();
-        count = usageSnap.exists ? (usageSnap.data()?.count || 0) : 0;
-        if (count >= DAY_LIMIT) return json({ error: 'Daily limit reached', code: 'LIMIT_EXCEEDED' }, 429);
-        await usageRef.set({ uid, date: dayKey, count: count + 1 }, { merge: true });
-        return null;
-      })();
-      
-      const result = await Promise.race([trackingPromise, timeoutPromise]);
-      if (result) return result; // Return early if limit exceeded
-      
-    } catch (e) {
-      console.warn('Usage tracking failed, continuing without limit:', e.message);
-      count = 0; // No limit enforcement if tracking fails
-    }
-  }
-
   try {
     const options = await generateWithOpenAI(input, mode, bypass);
-    const remaining = bypass ? DAY_LIMIT : Math.max(0, DAY_LIMIT - (count + 1));
+    const remaining = bypass ? DAY_LIMIT : DAY_LIMIT; // No usage tracking for now
     return json({ options, remaining });
   } catch (err) {
     return json({ error: 'Upstream error', code: 'UPSTREAM', detail: err.message || 'unknown' }, 502);
