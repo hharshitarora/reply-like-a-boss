@@ -10,7 +10,7 @@ function json(data: any, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-invite-code',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     }
   });
 }
@@ -31,14 +31,7 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500);
     }
 
-    // Simple invite code validation using environment variable list
-    const providedInvite = (req.headers.get('x-invite-code') || '').trim();
-    if (!providedInvite) return json({ error: 'Missing invite', code: 'INVITE_REQUIRED' }, 403);
-    
-    const validCodes = (process.env.INVITE_CODES || '').split(',').map(code => code.trim());
-    if (!validCodes.includes(providedInvite)) {
-      return json({ error: 'Invalid invite', code: 'INVALID_INVITE' }, 403);
-    }
+    // Invite code validation removed - API is now open
 
     // For now, skip Firebase auth to get basic functionality working
     // const authHeader = req.headers.get('authorization') || '';
