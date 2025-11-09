@@ -20,3 +20,6 @@ yarn-error.log*
 # Secrets
 secrets/
 
+# Personal docs
+masterplan.md
+MASTERPLAN.md
