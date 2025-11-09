@@ -113,28 +113,53 @@ Style: Sleek foundation with playful personality.
 
 11) Development phases & milestones
 
-Phase 0 — Prep (1–2 days)
-	•	Name, icon, color palette, microcopy voice; decide final mode labels.
+Phase 0 — Prep (1–2 days) ✅ COMPLETE
+	✅	Name: "Boss Dial" (formerly "Dominance Dial")
+	✅	Icon, color palette (Teal/Purple/Orange for modes)
+	✅	Microcopy voice: confident, professional, no profanity
+	✅	Mode labels: "Polite Firm" / "Confident" / "No-Nonsense"
 
-Phase 1 — MVP Core (1–2 weeks)
-	•	Universal detection + FAB injection
-	•	Popover UI with analog meter + two‑option results
-	•	Slack web adapter (robust replace/undo)
-	•	Backend API (serverless), Firebase Auth (Google + Email link), invite code gating
-	•	Usage caps + soft warnings
-	•	Zero‑retention LLM integration (cheap model)
+Phase 1 — MVP Core (1–2 weeks) ✅ ~90% COMPLETE
+	✅	Universal detection + FAB injection (works across most sites)
+	✅	Popover UI with analog meter + two‑option results (polished, stable)
+	✅	Slack web adapter (robust replace with execCommand fallback)
+	✅	Backend API (Vercel Edge runtime, serverless)
+	✅	Firebase Auth (Google Sign-In working)
+	⚠️	Email link auth (not implemented - Google only)
+	⚠️	Invite code gating (exists but currently disabled in API)
+	⚠️	Usage caps + soft warnings (client-side only, not enforced)
+	✅	Zero‑retention LLM integration (GPT-4o-mini, temp 0.8)
+	✅	Enhanced prompts with few-shot examples for diversity
 
-Phase 2 — Polish & Beta (1–2 weeks)
-	•	Gmail adapter
-	•	Accessibility pass, keyboard shortcuts
-	•	Observability (latency, errors, success rate)
-	•	Tone guardrail tuning with example bank
-	•	Landing page + onboarding flow for invites
+	REMAINING FOR PHASE 1:
+	❌	Enable invite code validation (30 min)
+	❌	Server-side usage caps enforcement (2-3 hours)
+	❌	Usage badge in popup (1 hour)
 
-Phase 3 — Growth Hooks (post‑beta)
-	•	Settings: default mode per app, shortcut customization
-	•	Team invites and org‑level caps
-	•	Paid tier experiments (higher caps, premium model, team analytics)
+Phase 2 — Polish & Beta (1–2 weeks) ⚠️ ~10% COMPLETE
+	❌	Gmail adapter (universal hook works but not optimized)
+	⚠️	Accessibility pass (basic ARIA only, needs screen reader testing)
+	❌	Keyboard shortcuts (Cmd/Ctrl + Shift + B)
+	❌	Observability (console logs only, no metrics aggregation)
+	❌	Tone guardrail tuning with example bank
+	❌	Landing page + onboarding flow for invites
+
+	PRIORITY FOR PHASE 2:
+	❌	Landing page (4-6 hours)
+	❌	Gmail adapter (4-6 hours)
+	❌	Undo functionality (2-3 hours)
+	❌	Basic observability/analytics (3-4 hours)
+
+Phase 3 — Growth Hooks (post‑beta) ❌ NOT STARTED
+	❌	Settings: default mode per app, shortcut customization
+	❌	Team invites and org‑level caps
+	❌	Paid tier experiments (higher caps, premium model, team analytics)
+
+CURRENT STATUS (as of latest update):
+	•	Phase 1: 90% complete - core experience is polished and working
+	•	Phase 2: 10% complete - needs gating, monitoring, and landing page
+	•	Phase 3: 0% complete - post-launch features
+	•	Estimated time to production-ready: 1-2 days of focused work
 
 12) Future expansion ideas
 	•	Desktop app / system‑wide helper (Electron/Tauri) for native Slack/Teams and any desktop app.

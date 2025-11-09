@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Boss Dial",
+  "description": "Rewrite messages into clear, assertive versions that land. Transform tentative text into confident communication.",
+  "version": "1.0.0",
+  "author": "Boss Dial Team",
+  "homepage_url": "https://reply-like-a-boss.vercel.app",
+  "oauth2": {
+    "client_id": "441870357878-ersh7melu0v4j9remlbgues0ausbjcai.apps.googleusercontent.com",
+    "scopes": ["email", "profile"]
+  },
+  "action": {
+    "default_title": "Boss Dial - Rewrite with confidence",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "assets/icon-16.png",
+    "48": "assets/icon-48.png",
+    "128": "assets/icon-128.png"
+  },
+  "permissions": ["storage", "activeTab", "identity"],
+  "host_permissions": [
+    "https://accounts.google.com/*", 
+    "https://reply-like-a-boss.firebaseapp.com/*",
+    "https://*.firebaseapp.com/*",
+    "https://www.googleapis.com/*",
+    "https://securetoken.googleapis.com/*",
+    "https://identitytoolkit.googleapis.com/*",
+    "https://reply-like-a-boss.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
+
+

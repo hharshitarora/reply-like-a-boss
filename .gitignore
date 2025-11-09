@@ -2,19 +2,21 @@
 .DS_Store
 
 # Node
-**/node_modules/
+node_modules/
 
-# Extension build output
-extension/dist/
+# Build output
+dist-api/
+boss-dial-extension/dist/
 
 # Logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Env
+# Environment
 .env
 .env.*
 
-# Local secrets
+# Secrets
 secrets/
+

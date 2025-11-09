@@ -1,0 +1,22 @@
+{
+  "name": "boss-dial-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/build-popup.mjs && node scripts/remove-debug-logs.mjs",
+    "build:dev": "vite build && node scripts/build-popup.mjs",
+    "watch": "vite build --watch",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.269",
+    "@types/node": "^20.12.11",
+    "typescript": "^5.5.4",
+    "vite": "^4.5.3",
+    "vite-plugin-static-copy": "^0.17.1"
+  },
+  "dependencies": {
+    "firebase": "^10.13.1"
+  }
+}
