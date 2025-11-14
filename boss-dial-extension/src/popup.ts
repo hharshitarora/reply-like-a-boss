@@ -7,10 +7,16 @@ import { getAuth, onAuthStateChanged, onIdTokenChanged, signOut, GoogleAuthProvi
 declare const chrome: any;
 
 const firebaseConfig = {
-  apiKey: (import.meta as any).env?.VITE_FIREBASE_API_KEY || 'AIzaSyAS5GZvlo9jlca4fQCmNg-5pXQzdZrNk54',
-  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || 'reply-like-a-boss.firebaseapp.com',
-  projectId: (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID || 'reply-like-a-boss'
+  apiKey: (import.meta as any).env?.VITE_FIREBASE_API_KEY,
+  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID
 };
+
+// Validate Firebase config at runtime
+if (!firebaseConfig.apiKey || !firebaseConfig.authDomain || !firebaseConfig.projectId) {
+  console.error('Missing Firebase configuration. Please set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID in .env');
+  throw new Error('Firebase configuration is incomplete. Extension cannot initialize.');
+}
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);

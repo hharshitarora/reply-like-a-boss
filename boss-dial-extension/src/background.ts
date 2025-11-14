@@ -35,18 +35,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             headers: message.headers || {},
             body: message.body ? JSON.stringify(message.body) : undefined
         })
-        .then(response => {
-            return response.json().then(data => ({
+        .then(async (response) => {
+            const contentType = response.headers.get('content-type');
+            let data;
+            
+            // Try to parse as JSON if content-type indicates JSON
+            if (contentType && contentType.includes('application/json')) {
+                data = await response.json().catch(() => ({ _parseError: true }));
+            } else {
+                // If not JSON, read as text
+                const text = await response.text();
+                data = { _rawResponse: text };
+            }
+            
+            return {
                 status: response.status,
                 ok: response.ok,
                 data: data
-            }));
+            };
         })
         .then(result => {
             if (result.ok) {
                 sendResponse({ success: true, data: result.data });
             } else {
-                sendResponse({ error: `API Error: ${result.status} - ${JSON.stringify(result.data)}` });
+                const errorDetail = result.data?._rawResponse 
+                    ? `${result.status} - ${result.data._rawResponse.substring(0, 100)}`
+                    : `${result.status} - ${JSON.stringify(result.data)}`;
+                sendResponse({ error: `API Error: ${errorDetail}` });
             }
         })
         .catch(error => {

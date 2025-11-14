@@ -518,10 +518,15 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         
         // Helper to call API once and return options array
         const callApiOnce = async (): Promise<string[]> => {
+            const apiUrl = (import.meta as any).env?.VITE_REWRITE_API_URL;
+            if (!apiUrl) {
+                throw new Error('API URL not configured. Please set VITE_REWRITE_API_URL in .env');
+            }
+            
             const response = await new Promise<any>((resolve, reject) => {
                 chrome.runtime.sendMessage({
                     type: 'API_CALL',
-                    url: 'https://reply-like-a-boss.vercel.app/api/rewrite',
+                    url: `${apiUrl}/api/rewrite`,
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -540,9 +545,15 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 });
             });
             // Parse and normalize
-            if ((response as any)?.error) throw new Error((response as any).error);
+            if ((response as any)?.error) {
+                console.error('[Boss Dial] API returned error:', (response as any).error);
+                throw new Error((response as any).error);
+            }
             const opts = ((response as any)?.data && Array.isArray((response as any).data.options)) ? (response as any).data.options as string[] : [];
             console.log('[Boss Dial] Options from API call:', opts);
+            if (!opts || opts.length === 0) {
+                console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
+            }
             return opts;
         };
 

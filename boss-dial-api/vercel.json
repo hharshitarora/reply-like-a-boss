@@ -4,6 +4,12 @@
   "functions": {
     "api/rewrite.js": {
       "runtime": "nodejs18.x"
+    },
+    "api/_firebaseAdmin.js": {
+      "runtime": "nodejs18.x"
+    },
+    "api/_authStub.js": {
+      "runtime": "nodejs18.x"
     }
   }
 }
