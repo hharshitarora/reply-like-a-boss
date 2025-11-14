@@ -1,4 +1,6 @@
-export const config = { runtime: 'edge' };
+// Use Node.js runtime for better compatibility and debugging
+// Edge runtime can be enabled if needed later
+// export const config = { runtime: 'edge' };
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
