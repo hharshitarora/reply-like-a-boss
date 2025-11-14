@@ -1,12 +1,9 @@
 {
   "regions": ["iad1"],
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build && cp dist-api/api/*.js api/",
   "functions": {
-    "api/*.ts": {
+    "api/rewrite.js": {
       "runtime": "nodejs18.x"
     }
-  },
-  "env": {
-    "NODE_ENV": "production"
   }
 }
