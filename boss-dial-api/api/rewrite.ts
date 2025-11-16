@@ -140,28 +140,30 @@ CRITICAL INSTRUCTIONS:
 function buildUserPrompt(input: string, mode: Body['mode']): string {
   const examples = {
     'polite-firm': [
-      'Original: "maybe we could try to do this differently?"\nVersion 1: "I recommend we take a different approach here"\nVersion 2: "Let\'s explore an alternative strategy for this"',
-      'Original: "I think there might be an issue"\nVersion 1: "I\'ve identified a concern that needs attention"\nVersion 2: "There\'s an issue we should address"'
+      'Original: "maybe we could try to do this differently?"\nRewrite option A: "I recommend we take a different approach here"\nRewrite option B: "Let\'s explore an alternative strategy for this"',
+      'Original: "I think there might be an issue"\nRewrite option A: "I\'ve identified a concern that needs attention"\nRewrite option B: "There\'s an issue we should address"'
     ],
     'confident': [
-      'Original: "I was thinking we should probably consider..."\nVersion 1: "We need to implement this change immediately"\nVersion 2: "This requires our immediate action"',
-      'Original: "maybe you could look into this?"\nVersion 1: "Please investigate and report back by EOD"\nVersion 2: "I need your analysis on this today"'
+      'Original: "I was thinking we should probably consider..."\nRewrite option A: "We need to implement this change immediately"\nRewrite option B: "This requires our immediate action"',
+      'Original: "maybe you could look into this?"\nRewrite option A: "Please investigate and report back by EOD"\nRewrite option B: "I need your analysis on this today"'
     ],
     'no-nonsense': [
-      'Original: "I was wondering if you might be able to..."\nVersion 1: "Send the files by noon"\nVersion 2: "Need files. Noon deadline"',
-      'Original: "it would be great if we could possibly..."\nVersion 1: "Complete this today"\nVersion 2: "Finish by EOD"'
+      'Original: "I was wondering if you might be able to..."\nRewrite option A: "Send the files by noon"\nRewrite option B: "Need files. Noon deadline"',
+      'Original: "it would be great if we could possibly..."\nRewrite option A: "Complete this today"\nRewrite option B: "Finish by EOD"'
     ]
   };
 
-  return `Transform this message using ${mode} style. Create TWO distinctly different versions with varied vocabulary and sentence structures.
+  return `Transform this message using ${mode} style.
 
-Examples of the diversity I expect:
+IMPORTANT: Since n=2, you will be called twice. Each time, return ONLY the raw rewritten text with NO labels, NO prefixes like "Version 1:" or "Version 2:", NO quotes around it, and NO explanations.
+
+Examples showing diversity (note: in actual output, omit the "Rewrite option A/B" labels):
 ${examples[mode].join('\n\n')}
 
 Now rewrite this message:
 """${input}"""
 
-Provide two different versions - make them feel unique from each other.`;
+Return ONLY the rewritten message text - nothing else.`;
 }
 
 function label(mode: Body['mode']): string {
