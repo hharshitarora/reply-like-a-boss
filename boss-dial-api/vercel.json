@@ -1,15 +1,3 @@
 {
-  "regions": ["iad1"],
-  "buildCommand": "npm run build && cp dist-api/api/*.js api/",
-  "functions": {
-    "api/rewrite.js": {
-      "runtime": "nodejs18.x"
-    },
-    "api/_firebaseAdmin.js": {
-      "runtime": "nodejs18.x"
-    },
-    "api/_authStub.js": {
-      "runtime": "nodejs18.x"
-    }
-  }
+  "regions": ["iad1"]
 }
