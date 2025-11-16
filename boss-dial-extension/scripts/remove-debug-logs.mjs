@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Script to remove debug console.log statements from production build
+// SAFE version: Only removes console.log when it's definitely a safe standalone statement
 
 import fs from 'fs';
 import path from 'path';
@@ -10,12 +11,19 @@ function removeDebugLogs(filePath) {
     try {
         let content = fs.readFileSync(filePath, 'utf8');
         
-        // Remove console.log statements but keep console.error
-        content = content.replace(/console\.log\([^)]*\)[;,]?/g, '');
+        // Only remove simple, standalone console.log statements
+        // Pattern: ,console.log(...), followed by a comma or semicolon
+        // This pattern is safe because it won't accidentally create syntax errors
         
-        // Clean up any empty statements or double semicolons
+        // Remove console.log(...), patterns (with comma after)
+        content = content.replace(/,console\.log\([^)]*\),/g, ',');
+        
+        // Remove console.log(...); patterns (with semicolon after) 
+        content = content.replace(/;console\.log\([^)]*\);/g, ';');
+        
+        // Clean up any resulting double commas or semicolons
+        content = content.replace(/,,+/g, ',');
         content = content.replace(/;;+/g, ';');
-        content = content.replace(/,\s*,/g, ',');
         
         fs.writeFileSync(filePath, content);
         console.log(`✅ Cleaned debug logs from ${filePath}`);
