@@ -554,6 +554,20 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             if (!opts || opts.length === 0) {
                 console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
             }
+            
+            // Store usage data from API response
+            if ((response as any)?.data?.usage) {
+                const usage = (response as any).data.usage;
+                chrome.storage.local.set({ 
+                    dailyUsage: {
+                        dailyUsed: usage.dailyUsed || 0,
+                        dailyLimit: usage.dailyLimit || 50,
+                        remaining: usage.remaining || 0
+                    }
+                });
+                log('Updated usage stats', usage);
+            }
+            
             return opts;
         };
 

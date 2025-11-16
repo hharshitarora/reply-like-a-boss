@@ -72,27 +72,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true; // Keep message channel open for async response
     }
     
-    // Handle auth completion from auth tab
-    if (message.type === "AUTH_SUCCESS" || message.type === "AUTH_ERROR") {
-        if (sender.tab && sender.tab.id === authTabId) {
-            // Close the auth tab
-            chrome.tabs.remove(sender.tab.id);
-            authTabId = null;
-            
-            // Store auth data
-            if (message.type === "AUTH_SUCCESS") {
-                chrome.storage.local.set({
-                    isAuthenticated: true,
-                    userEmail: message.email,
-                    userId: message.uid,
-                    displayName: message.displayName || message.email,
-                    idToken: message.idToken,
-                    tokenTimestamp: Date.now()
-                });
-            }
-            
-            sendResponse({success: true});
-        }
+    // Handle get auth status request
+    if (message.type === "GET_AUTH_STATUS") {
+        chrome.storage.local.get(['isAuthenticated', 'userId', 'userEmail', 'idToken'], (result) => {
+            sendResponse({
+                isAuthenticated: result.isAuthenticated || false,
+                user: result.userId ? {
+                    uid: result.userId,
+                    email: result.userEmail
+                } : null,
+                idToken: result.idToken
+            });
+        });
+        return true; // Keep message channel open for async response
     }
     
     return true; // Keep message channel open

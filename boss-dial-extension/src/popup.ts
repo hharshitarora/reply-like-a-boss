@@ -105,6 +105,33 @@ async function persistUser(user: any) {
   }
 }
 
+function updateUsageBadge() {
+  chrome.storage.local.get(['dailyUsage'], (result) => {
+    const usageNumber = $('usageNumber') as HTMLElement | null;
+    const usageProgress = $('usageProgress') as HTMLElement | null;
+    const usageFooter = $('usageFooter') as HTMLElement | null;
+    
+    if (!usageNumber || !usageProgress || !usageFooter) return;
+    
+    const usage = result.dailyUsage || { dailyUsed: 0, dailyLimit: 50, remaining: 50 };
+    const percentage = Math.min(100, (usage.dailyUsed / usage.dailyLimit) * 100);
+    
+    usageNumber.textContent = String(usage.dailyUsed);
+    usageProgress.style.width = `${percentage}%`;
+    
+    if (usage.dailyUsed >= usage.dailyLimit) {
+      usageFooter.textContent = '🚫 Daily limit reached';
+      usageFooter.style.color = '#DC2626';
+    } else if (usage.dailyUsed >= usage.dailyLimit * 0.8) {
+      usageFooter.textContent = `⚠️ ${usage.remaining} rewrites remaining today`;
+      usageFooter.style.color = '#F59E0B';
+    } else {
+      usageFooter.textContent = `✨ ${usage.remaining} rewrites remaining today`;
+      usageFooter.style.color = '#059669';
+    }
+  });
+}
+
 function updateUI(user: any) {
   const authSection = $('authSection') as HTMLElement | null;
   const userSection = $('userSection') as HTMLElement | null;
@@ -130,6 +157,9 @@ function updateUI(user: any) {
       userAvatar.textContent = initial;
       userEmail.textContent = email;
     }
+    
+    // Update usage badge
+    updateUsageBadge();
     
     // Set up sign out button
     signOutBtn.onclick = async () => {
@@ -204,6 +234,13 @@ function main() {
   onAuthStateChanged(auth, (user) => updateUI(user));
   onIdTokenChanged(auth, async (user) => persistUser(user));
   updateUI(auth.currentUser);
+  
+  // Refresh usage badge every 5 seconds when popup is open
+  setInterval(() => {
+    if (auth.currentUser) {
+      updateUsageBadge();
+    }
+  }, 5000);
 }
 
 if (document.readyState === 'loading') {

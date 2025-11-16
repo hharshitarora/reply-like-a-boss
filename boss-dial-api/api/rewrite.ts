@@ -1,5 +1,6 @@
 // Vercel API handler for Node.js runtime
 import { IncomingMessage, ServerResponse } from 'http';
+import { getAuth, getDb } from './_firebaseAdmin';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
@@ -32,6 +33,73 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
+    // 🔒 AUTHENTICATE USER - Verify Firebase token
+    const authHeader = req.headers.authorization as string | undefined;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      json({ 
+        error: 'Missing or invalid authorization header', 
+        code: 'UNAUTHENTICATED',
+        detail: 'Please sign in to use this service'
+      }, 401, res);
+      return;
+    }
+
+    const idToken = authHeader.substring(7); // Remove 'Bearer ' prefix
+    
+    let userId: string;
+    let userEmail: string | undefined;
+    
+    try {
+      const auth = getAuth();
+      const decodedToken = await auth.verifyIdToken(idToken);
+      userId = decodedToken.uid;
+      userEmail = decodedToken.email;
+      
+      console.log(`[Auth] Verified user: ${userId} (${userEmail})`);
+    } catch (error: any) {
+      console.error('[Auth] Token verification failed:', error.message);
+      json({ 
+        error: 'Invalid or expired authentication token', 
+        code: 'UNAUTHENTICATED',
+        detail: 'Please sign in again'
+      }, 401, res);
+      return;
+    }
+
+    // 📊 CHECK USAGE LIMITS
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    const usageDocId = `${userId}_${today}`;
+    
+    const db = getDb();
+    const usageRef = db.collection('usageDaily').doc(usageDocId);
+    
+    let currentCount = 0;
+    const dailyLimit = 50;
+    
+    try {
+      const usageDoc = await usageRef.get();
+      if (usageDoc.exists) {
+        currentCount = usageDoc.data()?.count || 0;
+      }
+      
+      if (currentCount >= dailyLimit) {
+        json({ 
+          error: 'Daily usage limit reached', 
+          code: 'QUOTA_EXCEEDED',
+          detail: `You've used ${currentCount}/${dailyLimit} rewrites today. Limit resets at midnight.`,
+          usage: {
+            dailyUsed: currentCount,
+            dailyLimit: dailyLimit,
+            remaining: 0
+          }
+        }, 429, res);
+        return;
+      }
+    } catch (error: any) {
+      console.error('[Usage] Error checking usage:', error.message);
+      // Continue anyway - don't block user due to DB issues
+    }
+
     // Parse request body
     let body: Body | null = null;
     try {
@@ -52,7 +120,48 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     // Generate response
     const options = await generateWithOpenAI(input, mode);
-    json({ options }, 200, res);
+    
+    // ✅ INCREMENT USAGE COUNT (atomic operation)
+    try {
+      const db = getDb();
+      const usageRef = db.collection('usageDaily').doc(usageDocId);
+      
+      await db.runTransaction(async (transaction) => {
+        const doc = await transaction.get(usageRef);
+        const newCount = (doc.exists ? (doc.data()?.count || 0) : 0) + 1;
+        
+        if (doc.exists) {
+          transaction.update(usageRef, {
+            count: newCount,
+            updatedAt: new Date().toISOString()
+          });
+        } else {
+          transaction.set(usageRef, {
+            userId: userId,
+            date: today,
+            count: newCount,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          });
+        }
+      });
+      
+      currentCount += 1; // Update local count for response
+      console.log(`[Usage] Incremented usage for ${userId}: ${currentCount}/${dailyLimit}`);
+    } catch (error: any) {
+      console.error('[Usage] Error incrementing usage:', error.message);
+      // Continue - don't fail the request if usage tracking fails
+    }
+    
+    // Return response with usage stats
+    json({ 
+      options,
+      usage: {
+        dailyUsed: currentCount,
+        dailyLimit: dailyLimit,
+        remaining: Math.max(0, dailyLimit - currentCount)
+      }
+    }, 200, res);
     
   } catch (err) {
     json({ 

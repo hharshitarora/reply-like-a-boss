@@ -19,6 +19,10 @@ yarn-error.log*
 
 # Secrets
 secrets/
+*service-account*.json
+*firebase-adminsdk*.json
 
 # Personal docs
 masterplan.md
+SUMMARY.md
+PHASE_1_COMPLETE.md
