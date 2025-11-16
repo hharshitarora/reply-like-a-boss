@@ -78,7 +78,7 @@ async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[s
     },
     body: JSON.stringify({
       model: 'gpt-4o-mini',
-      temperature: 0.8, // Increased for more diversity
+      temperature: 0.7, // Balanced for quality and diversity
       n: 2,
       messages: [
         { role: 'system', content: system },
@@ -106,7 +106,23 @@ CRITICAL INSTRUCTIONS:
 3. Use diverse vocabulary - avoid repeating the same adjectives or phrases between versions
 4. Experiment with different sentence structures (active vs passive, short vs compound, etc.)
 5. Return ONLY the rewritten text - no quotes, no explanations, no meta-commentary
-6. Keep the same level of formality as the original context`;
+6. Keep the same level of formality as the original context
+7. PRESERVE ALL SPECIFIC DETAILS from the original (deadlines, names, numbers, technical terms, etc.)
+8. Sound NATURAL and HUMAN - avoid corporate jargon and robotic phrasing
+
+QUALITY STANDARDS - NEVER USE:
+❌ "at your earliest convenience" (too formal/vague)
+❌ "please advise" (corporate jargon)
+❌ "circle back" (buzzword)
+❌ "synergy," "leverage," "moving forward" (corporate fluff)
+❌ Generic phrases that lose the original's specificity
+❌ Overly flowery or unnecessarily complex language
+
+INSTEAD:
+✓ Use specific, actionable language
+✓ Maintain any deadlines or concrete details from the original
+✓ Sound like a real person, not a template
+✓ Be direct and clear while matching the tone mode`;
 
   const modeGuidelines: Record<Body['mode'], string> = {
     'polite-firm': `POLITE-FIRM MODE:
@@ -115,49 +131,60 @@ CRITICAL INSTRUCTIONS:
 - Maintain respect while being assertive
 - Include collaborative language but show clear boundaries
 - Vary between diplomatic requests and gentle directives
-- Examples of tone: "I need this by Friday" → "I'd appreciate having this by Friday to keep us on track" OR "Let's plan to have this completed by Friday"`,
+- Keep any specific deadlines or details from the original
+- Examples of tone: "I need this by Friday" → "I'd appreciate having this by Friday to keep us on track" OR "Let's get this done by Friday so we can move ahead"`,
     
     'confident': `CONFIDENT MODE:
 - Project natural authority and expertise
 - Use declarative statements and active voice
-- Choose strong, decisive verbs (ensure, implement, establish, confirm)
+- Choose strong, decisive verbs (ensure, implement, establish, confirm, deliver)
 - Remove hedging language (maybe, perhaps, I think, possibly)
 - Vary between direct statements and strategic questions
-- Examples of tone: "Can you maybe look into this?" → "Please investigate this and report back by EOD" OR "I need your analysis on this by end of day"`,
+- Preserve all specific details and deadlines
+- Examples of tone: "Can you maybe look into this?" → "Please investigate this and report back by EOD" OR "I need your analysis on this today"`,
     
     'no-nonsense': `NO-NONSENSE MODE:
 - Cut all fluff - maximum impact, minimum words
 - Use imperative voice and action-oriented language
 - Remove pleasantries, qualifiers, and softeners entirely
 - Get straight to the point with zero ambiguity
+- Keep all specific deadlines and details
 - Vary between ultra-brief commands and terse explanations
-- Examples of tone: "I was wondering if you could possibly..." → "Send me the report by 3pm" OR "Need the report. 3pm deadline"`
+- Examples of tone: "I was wondering if you could possibly..." → "Send the report by 3pm" OR "Need report by 3pm""`
   };
 
-  return `${base}\n\n${modeGuidelines[mode]}\n\nREMEMBER: Create two DIFFERENT versions with varied vocabulary and structure.`;
+  return `${base}\n\n${modeGuidelines[mode]}\n\nREMEMBER: Create two DIFFERENT versions with varied vocabulary and structure. Stay natural, specific, and human.`;
 }
 
 function buildUserPrompt(input: string, mode: Body['mode']): string {
   const examples = {
     'polite-firm': [
       'Original: "maybe we could try to do this differently?"\nRewrite option A: "I recommend we take a different approach here"\nRewrite option B: "Let\'s explore an alternative strategy for this"',
-      'Original: "I think there might be an issue"\nRewrite option A: "I\'ve identified a concern that needs attention"\nRewrite option B: "There\'s an issue we should address"'
+      'Original: "I think there might be an issue with the code"\nRewrite option A: "I\'ve identified an issue with the code that needs attention"\nRewrite option B: "There\'s a code issue we should address"',
+      'Original: "can you possibly finish this soon?"\nRewrite option A: "I\'d appreciate having this completed by tomorrow"\nRewrite option B: "Let\'s aim to get this done by tomorrow"'
     ],
     'confident': [
-      'Original: "I was thinking we should probably consider..."\nRewrite option A: "We need to implement this change immediately"\nRewrite option B: "This requires our immediate action"',
-      'Original: "maybe you could look into this?"\nRewrite option A: "Please investigate and report back by EOD"\nRewrite option B: "I need your analysis on this today"'
+      'Original: "I was thinking we should probably consider updating the API"\nRewrite option A: "We need to update the API immediately"\nRewrite option B: "This API requires an update now"',
+      'Original: "maybe you could look into the database issue?"\nRewrite option A: "Please investigate the database issue and report back by EOD"\nRewrite option B: "I need your analysis on the database issue today"',
+      'Original: "I think we might want to deploy this"\nRewrite option A: "Let\'s deploy this today"\nRewrite option B: "Deploy this by end of day"'
     ],
     'no-nonsense': [
-      'Original: "I was wondering if you might be able to..."\nRewrite option A: "Send the files by noon"\nRewrite option B: "Need files. Noon deadline"',
-      'Original: "it would be great if we could possibly..."\nRewrite option A: "Complete this today"\nRewrite option B: "Finish by EOD"'
+      'Original: "I was wondering if you might be able to send me those files"\nRewrite option A: "Send the files by noon"\nRewrite option B: "Need files by noon"',
+      'Original: "it would be great if we could possibly finish the report"\nRewrite option A: "Complete the report today"\nRewrite option B: "Finish report by EOD"',
+      'Original: "can you maybe review the PR when you get a chance?"\nRewrite option A: "Review the PR by 3pm"\nRewrite option B: "Need PR review by 3pm"'
     ]
   };
 
   return `Transform this message using ${mode} style.
 
-IMPORTANT: Since n=2, you will be called twice. Each time, return ONLY the raw rewritten text with NO labels, NO prefixes like "Version 1:" or "Version 2:", NO quotes around it, and NO explanations.
+CRITICAL REMINDERS:
+- Return ONLY the raw rewritten text (no labels, no "Version 1/2:", no quotes, no explanations)
+- KEEP all specific details from the original (deadlines, names, technical terms, numbers)
+- Sound NATURAL and HUMAN - avoid corporate jargon like "at your earliest convenience"
+- Make it SPECIFIC and ACTIONABLE, not generic
+- Create meaningful variations in structure and vocabulary
 
-Examples showing diversity (note: in actual output, omit the "Rewrite option A/B" labels):
+Examples showing diversity (in actual output, omit the "Rewrite option A/B" labels):
 ${examples[mode].join('\n\n')}
 
 Now rewrite this message:
