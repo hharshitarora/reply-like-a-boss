@@ -1,6 +1,6 @@
 // Vercel API handler for Node.js runtime
 import { IncomingMessage, ServerResponse } from 'http';
-import { getAuth, getDb } from './_firebaseAdmin';
+import { getAuth, getDb } from './_firebaseAdmin.js';
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
