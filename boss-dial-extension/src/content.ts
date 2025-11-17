@@ -762,6 +762,11 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     // Add CSS for mode visuals and button styling
     const styleEl = document.createElement('style');
     styleEl.textContent = `
+        /* Enable pointer events for interactive elements */
+        .bossdial-popover * {
+            pointer-events: auto;
+        }
+        
         .bd-chip.ns.selected {
             background-color: #F97316 !important; /* Orange background for No-Nonsense when selected */
             color: white !important;
@@ -828,7 +833,8 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         opacity: '0',
         transform: 'scale(0.95)',
         transition: 'opacity 0.2s ease, transform 0.2s ease', // Only animate opacity and scale, not position
-        visibility: 'hidden'
+        visibility: 'hidden',
+        pointerEvents: 'none' // Allow clicks to pass through non-interactive areas
     });
 
     // Positioning: compute using actual rendered size and keep updated
@@ -1049,12 +1055,12 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                 }, 0);
             }
         }
-    }, true);
+    }); // Removed capture phase to prevent intercepting events outside popup
 
     root.addEventListener('mouseup', () => {
         // Allow a short delay before releasing so any click handlers run while protected
         setTimeout(() => { fabClickInProgress = false; }, 300); // Increased from 150 to 300
-    }, true);
+    }); // Removed capture phase
     
     // Ensure focus retention on the text field while interacting with the popup
     Array.from(root.querySelectorAll('button')).forEach(button => {
