@@ -769,6 +769,23 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     
     removeExistingOptions();
     
+    // Capture the current selection range so it persists across mode switches
+    let selectionStart = 0;
+    let selectionEnd = 0;
+    let selectionRange: Range | null = null;
+    
+    if (targetEl instanceof HTMLTextAreaElement || targetEl instanceof HTMLInputElement) {
+        selectionStart = targetEl.selectionStart || 0;
+        selectionEnd = targetEl.selectionEnd || 0;
+        console.log('[Boss Dial] Captured input selection:', { selectionStart, selectionEnd });
+    } else {
+        const selection = window.getSelection();
+        if (selection && selection.rangeCount > 0) {
+            selectionRange = selection.getRangeAt(0).cloneRange();
+            console.log('[Boss Dial] Captured contenteditable selection range');
+        }
+    }
+    
     // Add CSS for mode visuals and button styling
     const styleEl = document.createElement('style');
     styleEl.textContent = `
@@ -1115,7 +1132,8 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                 const textEl = card?.querySelector('.bd-card-text') as HTMLElement | null;
                 const currentText = textEl?.textContent || '';
                 if (currentText) {
-                    replaceSelectedText(targetEl, currentText);
+                    // Use stored selection range for replacement
+                    replaceTextAtStoredSelection(targetEl, currentText, selectionStart, selectionEnd, selectionRange);
                     showNotification('Text replaced!');
                 }
             } else if (button.dataset.action === 'copy') {
@@ -1389,7 +1407,62 @@ function forceRemoveAllPopovers() {
     });
 }
 
-// Replace selected text
+// Replace text at stored selection (used after mode switches when selection may be lost)
+function replaceTextAtStoredSelection(
+    element: HTMLElement, 
+    newText: string, 
+    storedStart: number, 
+    storedEnd: number, 
+    storedRange: Range | null
+) {
+    // Slack: prefer execCommand to trigger app handlers and preserve behavior
+    try {
+        if (isSlack()) {
+            const undo = replaceSelectionInSlack(newText);
+            if (undo) return; // already handled
+        }
+    } catch {}
+
+    if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
+        const inputElement = element as HTMLInputElement | HTMLTextAreaElement;
+        // Use stored selection positions
+        const start = storedStart;
+        const end = storedEnd;
+        const value = inputElement.value;
+        inputElement.value = value.slice(0, start) + newText + value.slice(end);
+        inputElement.selectionStart = inputElement.selectionEnd = start + newText.length;
+        inputElement.dispatchEvent(new Event('input', { bubbles: true }));
+        console.log('[Boss Dial] Replaced text using stored selection:', { start, end, newText });
+        return;
+    }
+    
+    // For contenteditable, try to use stored range
+    if (storedRange && element.contains(storedRange.commonAncestorContainer)) {
+        try {
+            storedRange.deleteContents();
+            storedRange.insertNode(document.createTextNode(newText));
+            element.dispatchEvent(new Event('input', { bubbles: true }));
+            console.log('[Boss Dial] Replaced text using stored range');
+            return;
+        } catch (e) {
+            console.warn('[Boss Dial] Failed to use stored range:', e);
+        }
+    }
+    
+    // Fallback to current selection
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        if (element.contains(range.commonAncestorContainer)) {
+            range.deleteContents();
+            range.insertNode(document.createTextNode(newText));
+            selection.removeAllRanges();
+            element.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+}
+
+// Replace selected text (original function, kept for backward compatibility)
 function replaceSelectedText(element: HTMLElement, newText: string) {
     // Slack: prefer execCommand to trigger app handlers and preserve behavior
     try {
