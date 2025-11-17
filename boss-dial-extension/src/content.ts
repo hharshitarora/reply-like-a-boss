@@ -258,8 +258,8 @@ function injectFab(targetEl: HTMLElement) {
     const onClick = async (ev: MouseEvent) => {
         console.log('[Boss Dial] FAB onClick handler called!', ev);
         ev.stopPropagation();
-        ev.preventDefault();
         ev.stopImmediatePropagation(); // Prevent any other handlers
+        // Don't preventDefault to allow normal text selection
         
         console.log('[Boss Dial] FAB clicked - event fired!');
         
@@ -348,13 +348,13 @@ function injectFab(targetEl: HTMLElement) {
         console.log('[Boss Dial] FAB mousedown event', e);
         fabClickInProgress = true; // Start click sequence
         e.stopPropagation();
-        e.preventDefault();
+        // Don't preventDefault to allow text selection
     });
     
     fab.addEventListener('mouseup', (e) => {
         console.log('[Boss Dial] FAB mouseup event', e);
         e.stopPropagation();
-        e.preventDefault();
+        // Don't preventDefault to allow text selection
         
         // Trigger click handler directly
         setTimeout(() => {
@@ -366,7 +366,7 @@ function injectFab(targetEl: HTMLElement) {
     fab.addEventListener('pointerdown', (e) => {
         console.log('[Boss Dial] FAB pointerdown event', e);
         e.stopPropagation();
-        e.preventDefault();
+        // Don't preventDefault to allow text selection
     });
     
     document.body.appendChild(fab);
@@ -1036,14 +1036,18 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
 
     // Keep FAB from being removed due to input blur when interacting with the popover
     root.addEventListener('mousedown', (e) => {
-        // Mark interaction so blur handler on the input doesn't remove FAB
-        fabClickInProgress = true;
-        e.stopPropagation();
-        // Re-focus the original target so selection stays valid for replacements
-        if (targetEl && (targetEl as HTMLElement).focus) {
-            setTimeout(() => {
-                try { (targetEl as HTMLElement).focus({ preventScroll: true }); } catch {}
-            }, 0);
+        const target = e.target as HTMLElement;
+        // Only prevent FAB removal and stop propagation if clicking on interactive elements (buttons)
+        // This allows text selection to work normally when clicking elsewhere
+        if (target.tagName === 'BUTTON' || target.closest('button')) {
+            fabClickInProgress = true;
+            e.stopPropagation();
+            // Re-focus the original target so selection stays valid for replacements
+            if (targetEl && (targetEl as HTMLElement).focus) {
+                setTimeout(() => {
+                    try { (targetEl as HTMLElement).focus({ preventScroll: true }); } catch {}
+                }, 0);
+            }
         }
     }, true);
 
@@ -1055,8 +1059,8 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     // Ensure focus retention on the text field while interacting with the popup
     Array.from(root.querySelectorAll('button')).forEach(button => {
         button.addEventListener('mousedown', (e) => {
-            // quiet
-            e.preventDefault(); // Prevent default focus behavior
+            // Only prevent default for button actions, not text selection
+            // Don't preventDefault on mousedown as it blocks text selection in the underlying editor
             e.stopPropagation();
             fabClickInProgress = true;
             // Do not trigger mode change on mousedown to avoid double-invocation
@@ -1066,7 +1070,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             // Keep dialog open and focused on the text input
             // quiet
             e.stopPropagation();
-            e.preventDefault(); // Prevent default button behavior
+            // Don't preventDefault here to allow normal text selection to work
             
             // Explicitly set flag to keep FAB open during button interaction
             fabClickInProgress = true;

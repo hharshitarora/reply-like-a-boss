@@ -218,6 +218,16 @@ CRITICAL INSTRUCTIONS:
 6. Keep the same level of formality as the original context
 7. PRESERVE ALL SPECIFIC DETAILS from the original (deadlines, names, numbers, technical terms, etc.)
 8. Sound NATURAL and HUMAN - avoid corporate jargon and robotic phrasing
+9. **MATCH THE SCOPE** - If the original is one sentence, output one sentence. DO NOT add extra sentences or expand beyond the original message
+10. **REWRITE ONLY** - Transform the existing text, don't add new ideas, suggestions, or context that wasn't in the original
+
+SCOPE BOUNDARIES - ABSOLUTELY FORBIDDEN:
+❌ Adding sentences that weren't in the original message
+❌ Adding extra context, suggestions, or follow-up questions
+❌ Expanding "finish this" into "I'd appreciate it if you could complete this"
+❌ Turning simple requests into multi-sentence explanations
+❌ Adding pleasantries or sign-offs not in the original
+❌ Creating longer messages from shorter ones
 
 QUALITY STANDARDS - NEVER USE:
 ❌ "at your earliest convenience" (too formal/vague)
@@ -231,17 +241,19 @@ INSTEAD:
 ✓ Use specific, actionable language
 ✓ Maintain any deadlines or concrete details from the original
 ✓ Sound like a real person, not a template
-✓ Be direct and clear while matching the tone mode`;
+✓ Be direct and clear while matching the tone mode
+✓ Keep the same sentence count and message scope as the original`;
 
   const modeGuidelines: Record<Body['mode'], string> = {
     'polite-firm': `POLITE-FIRM MODE:
 - Balance warmth with authority
-- Use phrases like "I'd appreciate," "Let's," "I recommend," "It would be helpful"
+- Use phrases like "I'd appreciate," "Let's," "I recommend," "Could you"
 - Maintain respect while being assertive
 - Include collaborative language but show clear boundaries
 - Vary between diplomatic requests and gentle directives
 - Keep any specific deadlines or details from the original
-- Examples of tone: "I need this by Friday" → "I'd appreciate having this by Friday to keep us on track" OR "Let's get this done by Friday so we can move ahead"`,
+- **CRITICAL**: Don't add extra sentences - if input is "finish this", output should be ONE sentence like "Could you please finish this?" NOT "I'd appreciate it if you could complete this. It would be helpful."
+- Examples of tone: "finish this" → "I'd appreciate you finishing this" OR "Could you please finish this?"`,
     
     'confident': `CONFIDENT MODE:
 - Project natural authority and expertise
@@ -289,6 +301,9 @@ function buildUserPrompt(input: string, mode: Body['mode']): string {
 CRITICAL REMINDERS:
 - Return ONLY the raw rewritten text (no labels, no "Version 1/2:", no quotes, no explanations)
 - KEEP all specific details from the original (deadlines, names, technical terms, numbers)
+- **MATCH THE LENGTH** - If the original is 1 sentence, return 1 sentence. If 2 sentences, return 2 sentences.
+- **DO NOT ADD** extra sentences, follow-ups, or context that wasn't in the original
+- **REWRITE, DON'T EXPAND** - Transform what's there, don't add new content
 - Sound NATURAL and HUMAN - avoid corporate jargon like "at your earliest convenience"
 - Make it SPECIFIC and ACTIONABLE, not generic
 - Create meaningful variations in structure and vocabulary
@@ -299,7 +314,7 @@ ${examples[mode].join('\n\n')}
 Now rewrite this message:
 """${input}"""
 
-Return ONLY the rewritten message text - nothing else.`;
+Return ONLY the rewritten message text - nothing else. DO NOT add sentences or expand beyond the original scope.`;
 }
 
 function label(mode: Body['mode']): string {
