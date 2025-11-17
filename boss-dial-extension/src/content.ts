@@ -675,22 +675,32 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         
         let errorMessage = 'Failed to rewrite text. Please try again.';
         
-        if (err.message.includes('Failed to fetch')) {
-            errorMessage = 'Network error: Cannot reach API server. Check your internet connection.';
+        // Check for quota exceeded (429) - show user-friendly message
+        if (err.message.includes('QUOTA_EXCEEDED') || err.message.includes('429')) {
+            // Try to extract usage info from error message (format: "used/limit rewrites")
+            const usageMatch = err.message.match(/(\d+)\/(\d+) rewrites/);
+            if (usageMatch) {
+                const [, used, limit] = usageMatch;
+                errorMessage = `Daily limit reached (${used}/${limit}). Resets at midnight.`;
+            } else {
+                errorMessage = 'Daily limit reached. Resets at midnight.';
+            }
+        } else if (err.message.includes('Failed to fetch')) {
+            errorMessage = 'Network error. Check your internet connection.';
         } else if (err.message.includes('CORS')) {
-            errorMessage = 'CORS error: API blocked by browser security.';
-        } else if (err.message.includes('401')) {
-            errorMessage = 'Authentication failed. Please sign out and sign in again.';
+            errorMessage = 'Connection blocked by browser. Please refresh the page.';
+        } else if (err.message.includes('401') || err.message.includes('UNAUTHENTICATED')) {
+            errorMessage = 'Session expired. Please sign in again.';
         } else if (err.message.includes('403')) {
             console.log('[Boss Dial] 403 Forbidden - possible causes:');
             console.log('- Invalid/expired auth token');
             console.log('- User not authorized');
             console.log('- Server-side policy');
-            errorMessage = 'Access denied (403). Please sign out and sign in again.';
+            errorMessage = 'Access denied. Please sign in again.';
         } else if (err.message.includes('API Error:')) {
-            errorMessage = `API Error: ${err.message}. Check browser console for details.`;
-        } else if (err.message.includes('403')) {
-            errorMessage = 'Access denied. Please sign out and sign in again.';
+            // Generic API error - show simple message, log details
+            errorMessage = 'Service temporarily unavailable. Please try again.';
+            console.error('[Boss Dial] API Error details:', err.message);
         }
         
         showNotification(errorMessage, 'error');

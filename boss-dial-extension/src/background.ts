@@ -58,10 +58,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (result.ok) {
                 sendResponse({ success: true, data: result.data });
             } else {
-                const errorDetail = result.data?._rawResponse 
-                    ? `${result.status} - ${result.data._rawResponse.substring(0, 100)}`
-                    : `${result.status} - ${JSON.stringify(result.data)}`;
-                sendResponse({ error: `API Error: ${errorDetail}` });
+                // Extract user-friendly error message from API response
+                let errorMessage = 'Service error';
+                
+                if (result.data?.detail) {
+                    // Use the 'detail' field from API for user-friendly message
+                    errorMessage = result.data.detail;
+                } else if (result.data?.error) {
+                    // Fallback to 'error' field
+                    errorMessage = typeof result.data.error === 'string' 
+                        ? result.data.error 
+                        : 'Service error';
+                } else if (result.data?._rawResponse) {
+                    errorMessage = result.data._rawResponse.substring(0, 100);
+                }
+                
+                // Include status code and error code for debugging
+                const errorCode = result.data?.code || 'UNKNOWN';
+                const fullError = `${result.status} - ${errorCode} - ${errorMessage}`;
+                
+                // Log full details to console for debugging
+                console.error('[Boss Dial] API Error:', {
+                    status: result.status,
+                    code: errorCode,
+                    message: errorMessage,
+                    fullResponse: result.data
+                });
+                
+                sendResponse({ error: `API Error: ${fullError}` });
             }
         })
         .catch(error => {
