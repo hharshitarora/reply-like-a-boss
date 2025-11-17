@@ -1110,14 +1110,24 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                 }
             } else if (button.dataset.action === 'replace') {
                 const index = parseInt(button.dataset.option || '0', 10);
-                const cleanOption = options[index].replace(/^["']|["']$/g, '');
-                replaceSelectedText(targetEl, cleanOption);
-                showNotification('Text replaced!');
+                // Read current text from DOM instead of stale options array
+                const card = root.querySelector(`.bd-card[data-option="${index}"]`);
+                const textEl = card?.querySelector('.bd-card-text') as HTMLElement | null;
+                const currentText = textEl?.textContent || '';
+                if (currentText) {
+                    replaceSelectedText(targetEl, currentText);
+                    showNotification('Text replaced!');
+                }
             } else if (button.dataset.action === 'copy') {
                 const index = parseInt(button.dataset.option || '0', 10);
-                const cleanOption = options[index].replace(/^["']|["']$/g, '');
-                navigator.clipboard.writeText(cleanOption);
-                showNotification('Copied to clipboard!');
+                // Read current text from DOM instead of stale options array
+                const card = root.querySelector(`.bd-card[data-option="${index}"]`);
+                const textEl = card?.querySelector('.bd-card-text') as HTMLElement | null;
+                const currentText = textEl?.textContent || '';
+                if (currentText) {
+                    navigator.clipboard.writeText(currentText);
+                    showNotification('Copied to clipboard!');
+                }
             } else if (button.id === 'regenerateOptions') {
                 showNotification('Generating new options...');
                 // Keep popover persistent; show loading state
