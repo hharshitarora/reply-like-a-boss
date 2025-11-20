@@ -36,8 +36,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // 🔒 AUTHENTICATE USER - Verify Firebase token
     const authHeader = req.headers.authorization as string | undefined;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      json({ 
-        error: 'Missing or invalid authorization header', 
+      json({
+        error: 'Missing or invalid authorization header',
         code: 'UNAUTHENTICATED',
         detail: 'Please sign in to use this service'
       }, 401, res);
@@ -45,21 +45,21 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     const idToken = authHeader.substring(7); // Remove 'Bearer ' prefix
-    
+
     let userId: string;
     let userEmail: string | undefined;
-    
+
     try {
       const auth = getAuth();
       const decodedToken = await auth.verifyIdToken(idToken);
       userId = decodedToken.uid;
       userEmail = decodedToken.email;
-      
+
       console.log(`[Auth] Verified user: ${userId} (${userEmail})`);
     } catch (error: any) {
       console.error('[Auth] Token verification failed:', error.message);
-      json({ 
-        error: 'Invalid or expired authentication token', 
+      json({
+        error: 'Invalid or expired authentication token',
         code: 'UNAUTHENTICATED',
         detail: 'Please sign in again'
       }, 401, res);
@@ -69,22 +69,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // 📊 CHECK USAGE LIMITS
     const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
     const usageDocId = `${userId}_${today}`;
-    
+
     const db = getDb();
     const usageRef = db.collection('usageDaily').doc(usageDocId);
-    
+
     let currentCount = 0;
     const dailyLimit = 50;
-    
+
     try {
       const usageDoc = await usageRef.get();
       if (usageDoc.exists) {
         currentCount = usageDoc.data()?.count || 0;
       }
-      
+
       if (currentCount >= dailyLimit) {
-        json({ 
-          error: 'Daily usage limit reached', 
+        json({
+          error: 'Daily usage limit reached',
           code: 'QUOTA_EXCEEDED',
           detail: `You've used ${currentCount}/${dailyLimit} rewrites today. Limit resets at midnight.`,
           usage: {
@@ -109,8 +109,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
       const bodyStr = Buffer.concat(chunks).toString();
       body = JSON.parse(bodyStr) as Body;
-    } catch {}
-    
+    } catch { }
+
     const input = (body?.input || '').toString();
     const mode = (body?.mode || 'confident') as Body['mode'];
     if (!input) {
@@ -120,16 +120,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     // Generate response
     const options = await generateWithOpenAI(input, mode);
-    
+
     // ✅ INCREMENT USAGE COUNT (atomic operation)
     try {
       const db = getDb();
       const usageRef = db.collection('usageDaily').doc(usageDocId);
-      
+
       await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(usageRef);
         const newCount = (doc.exists ? (doc.data()?.count || 0) : 0) + 1;
-        
+
         if (doc.exists) {
           transaction.update(usageRef, {
             count: newCount,
@@ -145,16 +145,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           });
         }
       });
-      
+
       currentCount += 1; // Update local count for response
       console.log(`[Usage] Incremented usage for ${userId}: ${currentCount}/${dailyLimit}`);
     } catch (error: any) {
       console.error('[Usage] Error incrementing usage:', error.message);
       // Continue - don't fail the request if usage tracking fails
     }
-    
+
     // Return response with usage stats
-    json({ 
+    json({
       options,
       usage: {
         dailyUsed: currentCount,
@@ -162,10 +162,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         remaining: Math.max(0, dailyLimit - currentCount)
       }
     }, 200, res);
-    
+
   } catch (err) {
-    json({ 
-      error: 'Server error', 
+    json({
+      error: 'Server error',
       code: 'INTERNAL_ERROR',
       detail: err instanceof Error ? err.message : 'Unknown error'
     }, 500, res);
@@ -210,9 +210,9 @@ function buildSystemPrompt(mode: Body['mode']): string {
   const base = `You are an expert communication coach specializing in professional messaging. Your goal is to transform tentative, unclear, or weak messages into powerful, confident communication.
 
 CRITICAL INSTRUCTIONS:
-1. Generate TWO DISTINCTLY DIFFERENT rewrites - vary sentence structure, word choice, and approach
-2. Each version should feel unique while maintaining the same core message
-3. Use diverse vocabulary - avoid repeating the same adjectives or phrases between versions
+1. Generate ONE effective rewrite
+2. The rewrite should feel unique and maintain the core message
+3. Use diverse vocabulary
 4. Experiment with different sentence structures (active vs passive, short vs compound, etc.)
 5. Return ONLY the rewritten text - no quotes, no explanations, no meta-commentary
 6. Keep the same level of formality as the original context
@@ -254,7 +254,7 @@ INSTEAD:
 - Keep any specific deadlines or details from the original
 - **CRITICAL**: Don't add extra sentences - if input is "finish this", output should be ONE sentence like "Could you please finish this?" NOT "I'd appreciate it if you could complete this. It would be helpful."
 - Examples of tone: "finish this" → "I'd appreciate you finishing this" OR "Could you please finish this?"`,
-    
+
     'confident': `CONFIDENT MODE:
 - Project natural authority and expertise
 - Use declarative statements and active voice
@@ -263,7 +263,7 @@ INSTEAD:
 - Vary between direct statements and strategic questions
 - Preserve all specific details and deadlines
 - Examples of tone: "Can you maybe look into this?" → "Please investigate this and report back by EOD" OR "I need your analysis on this today"`,
-    
+
     'no-nonsense': `NO-NONSENSE MODE:
 - Cut all fluff - maximum impact, minimum words
 - Use imperative voice and action-oriented language
@@ -274,7 +274,7 @@ INSTEAD:
 - Examples of tone: "I was wondering if you could possibly..." → "Send the report by 3pm" OR "Need report by 3pm""`
   };
 
-  return `${base}\n\n${modeGuidelines[mode]}\n\nREMEMBER: Create two DIFFERENT versions with varied vocabulary and structure. Stay natural, specific, and human.`;
+  return `${base}\n\n${modeGuidelines[mode]}\n\nREMEMBER: Create ONE single rewrite. Stay natural, specific, and human.`;
 }
 
 function buildUserPrompt(input: string, mode: Body['mode']): string {
