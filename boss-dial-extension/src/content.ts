@@ -19,9 +19,9 @@ if (!(window as any).__bossDialErrorHandlerInstalled) {
                     colno: e.colno
                 }
             });
-        } catch {}
+        } catch { }
     });
-    
+
     window.addEventListener('unhandledrejection', (e) => {
         // Silent error reporting to background script
         try {
@@ -32,7 +32,7 @@ if (!(window as any).__bossDialErrorHandlerInstalled) {
                     reason: String(e.reason)
                 }
             });
-        } catch {}
+        } catch { }
     });
 }
 
@@ -58,7 +58,7 @@ function logError(message: string, error?: any) {
             type: 'ERROR_REPORT',
             error: { message, details: String(error) }
         });
-    } catch {}
+    } catch { }
 }
 
 // Safe check for extension context validity
@@ -79,9 +79,9 @@ function handleInvalidatedContext() {
         const already = sessionStorage.getItem(key) === '1';
         if (!already) {
             sessionStorage.setItem(key, '1');
-            setTimeout(() => { try { window.location.reload(); } catch {} }, 800);
+            setTimeout(() => { try { window.location.reload(); } catch { } }, 800);
         }
-    } catch {}
+    } catch { }
 }
 
 // Check authentication state
@@ -104,13 +104,13 @@ async function checkAuthState() {
         return hasAuth;
     } catch (error) {
         console.error('[Boss Dial] Error checking auth state:', error);
-        
+
         // Handle extension context invalidated
         const err = error as Error;
         if (err.message.includes('Extension context invalidated')) {
             handleInvalidatedContext();
         }
-        
+
         return false;
     }
 }
@@ -147,16 +147,16 @@ function detectEditors() {
     function handleFocus(event: FocusEvent) {
         const element = event.target as HTMLElement;
         console.log('[Boss Dial] Element focused:', element.tagName, element.className);
-        
+
         // Don't inject new FAB if click is in progress
         if (fabClickInProgress) {
             console.log('[Boss Dial] FAB click in progress, skipping new injection');
             return;
         }
-        
+
         // Enhanced editable element detection
-        const isEditable = 
-            selectors.some(selector => element.matches(selector)) || 
+        const isEditable =
+            selectors.some(selector => element.matches(selector)) ||
             element.isContentEditable ||
             element.contentEditable === 'true' ||
             element.getAttribute('contenteditable') === 'true' ||
@@ -173,7 +173,18 @@ function detectEditors() {
             element.classList.contains('compose') ||
             // Check if parent has text input role
             (element.parentElement && element.parentElement.getAttribute('role') === 'textbox');
-        
+
+        // Strict check: Ensure element is not read-only or disabled
+        if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+            if (element.readOnly || element.disabled) return;
+        }
+
+        // Exclude specific non-editable containers often misidentified
+        if (element.closest('.message-content') || element.closest('.chat-message-text') || element.classList.contains('read-only')) {
+            console.log('[Boss Dial] Element excluded by strict check (read-only/message content)');
+            return;
+        }
+
         console.log('[Boss Dial] Element editability check:', {
             tagName: element.tagName,
             isContentEditable: element.isContentEditable,
@@ -184,10 +195,10 @@ function detectEditors() {
             matchesSelectors: selectors.some(selector => element.matches(selector)),
             finalResult: isEditable
         });
-        
+
         if (isEditable) {
             console.log('[Boss Dial] Editable element detected, checking auth...');
-            
+
             checkAuthState().then(authenticated => {
                 if (authenticated) {
                     console.log('[Boss Dial] User authenticated, injecting FAB');
@@ -260,24 +271,24 @@ function injectFab(targetEl: HTMLElement) {
         ev.stopPropagation();
         ev.stopImmediatePropagation(); // Prevent any other handlers
         // Don't preventDefault to allow normal text selection
-        
+
         console.log('[Boss Dial] FAB clicked - event fired!');
-        
+
         // Prevent the text input from losing focus
         setTimeout(() => {
             if (targetEl && targetEl.focus) {
                 targetEl.focus();
             }
         }, 0);
-        
+
         // Get selected text
         let selectedText = getSelectedText(targetEl);
         console.log('[Boss Dial] Selected text:', selectedText);
-        
+
         if (!selectedText || selectedText.trim().length === 0) {
             // Check if demo mode is enabled via environment variable
             const isDemoMode = (import.meta as any).env?.VITE_ENABLE_DEMO_MODE === 'true';
-            
+
             if (isDemoMode) {
                 console.log('[Boss Dial] No text selected, using demo text (development mode)');
                 selectedText = "please investigate this at your earliest convenience";
@@ -285,7 +296,7 @@ function injectFab(targetEl: HTMLElement) {
             } else {
                 console.log('[Boss Dial] No text selected');
                 showNotification('Please select text to rewrite', 'error');
-                
+
                 // Restore FAB
                 fab.innerHTML = `
                     <svg width="18" height="18" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -298,22 +309,22 @@ function injectFab(targetEl: HTMLElement) {
                     </svg>
                 `;
                 fab.style.pointerEvents = 'auto';
-                
+
                 // Clear click flag
                 setTimeout(() => {
                     fabClickInProgress = false;
                 }, 500);
-                
+
                 return;
             }
         }
-        
+
         console.log('[Boss Dial] Starting rewrite process with default mode...');
-        
+
         // Show loading state
         fab.innerHTML = '⏳';
         fab.style.pointerEvents = 'none';
-        
+
         // Make initial API call with default mode
         try {
             await makeRewriteRequest(selectedText, 'confident', targetEl);
@@ -332,7 +343,7 @@ function injectFab(targetEl: HTMLElement) {
                 </svg>
             `;
             fab.style.pointerEvents = 'auto';
-            
+
             // Clear click flag after a delay
             setTimeout(() => {
                 fabClickInProgress = false;
@@ -342,7 +353,7 @@ function injectFab(targetEl: HTMLElement) {
     };
 
     fab.addEventListener('click', onClick, { passive: false });
-    
+
     // Add additional event listeners for debugging
     fab.addEventListener('mousedown', (e) => {
         console.log('[Boss Dial] FAB mousedown event', e);
@@ -350,28 +361,28 @@ function injectFab(targetEl: HTMLElement) {
         e.stopPropagation();
         // Don't preventDefault to allow text selection
     });
-    
+
     fab.addEventListener('mouseup', (e) => {
         console.log('[Boss Dial] FAB mouseup event', e);
         e.stopPropagation();
         // Don't preventDefault to allow text selection
-        
+
         // Trigger click handler directly
         setTimeout(() => {
             console.log('[Boss Dial] Triggering click from mouseup');
             onClick(e);
         }, 10);
     });
-    
+
     fab.addEventListener('pointerdown', (e) => {
         console.log('[Boss Dial] FAB pointerdown event', e);
         e.stopPropagation();
         // Don't preventDefault to allow text selection
     });
-    
+
     document.body.appendChild(fab);
     console.log('[Boss Dial] FAB injected and appended to body');
-    
+
     // Test if element is actually clickable
     setTimeout(() => {
         console.log('[Boss Dial] FAB element check:', {
@@ -418,15 +429,15 @@ function getSelectedText(element: HTMLElement) {
         const end = element.selectionEnd || 0;
         return element.value.slice(start, end);
     }
-    
+
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return '';
-    
+
     const range = selection.getRangeAt(0);
     if (element.contains(range.commonAncestorContainer)) {
         return range.toString();
     }
-    
+
     return '';
 }
 
@@ -434,15 +445,15 @@ function getSelectedText(element: HTMLElement) {
 function showNotification(message: string, type: 'info' | 'error' | 'success' = 'info') {
     // Remove any existing notifications
     document.querySelectorAll('.bd-notification').forEach(el => el.remove());
-    
+
     const notification = document.createElement('div');
     notification.className = 'bd-notification';
     notification.textContent = message;
-    
+
     // Set different colors based on notification type
     let bgColor = '#333';
     let borderColor = '#555';
-    
+
     switch (type) {
         case 'error':
             bgColor = '#e53e3e'; // Red
@@ -457,7 +468,7 @@ function showNotification(message: string, type: 'info' | 'error' | 'success' = 
             bgColor = '#3182ce'; // Blue
             borderColor = '#2b6cb0';
     }
-    
+
     notification.style.cssText = `
         position: fixed;
         top: 20px;
@@ -474,12 +485,12 @@ function showNotification(message: string, type: 'info' | 'error' | 'success' = 
         font-weight: 500;
         animation: bd-notification-fade-in 0.3s ease;
     `;
-    
+
     // Log notification for debugging
     console.log(`[Boss Dial] Notification (${type}):`, message);
-    
+
     document.body.appendChild(notification);
-    
+
     setTimeout(() => {
         notification.remove();
     }, 3000);
@@ -489,40 +500,40 @@ function showNotification(message: string, type: 'info' | 'error' | 'success' = 
 async function makeRewriteRequest(selectedText: string, mode: string, targetEl: HTMLElement) {
     console.log('[Boss Dial] Making API request with mode:', mode);
     console.log('[Boss Dial] Text to rewrite:', selectedText);
-    
+
     // Check for empty text
     if (!selectedText || selectedText.trim().length === 0) {
         console.log('[Boss Dial] No text to rewrite');
         showNotification('Please select or enter text to rewrite');
         return;
     }
-    
+
     // Production mode - always use real API
-    
+
     // Enhanced logging for API tracking
     console.log('[Boss Dial] Using production API mode');
     console.log('[Boss Dial] Making API request for text:', selectedText ? (selectedText.length > 50 ? selectedText.substring(0, 50) + '...' : selectedText) : 'empty');
-    
+
     // No offline fallback: always talk to the API. Any failure will surface as an error.
-    
+
     try {
         // Get auth data
         const result = await chrome.storage.local.get(['idToken', 'userEmail']);
         console.log('[Boss Dial] Got auth data for API call');
-        
+
         console.log('[Boss Dial] Making API request via background script...');
         console.log('[Boss Dial] Request payload:', {
             input: selectedText,
             mode: mode
         });
-        
+
         // Helper to call API once and return options array
         const callApiOnce = async (): Promise<string[]> => {
             const apiUrl = (import.meta as any).env?.VITE_REWRITE_API_URL;
             if (!apiUrl) {
                 throw new Error('API URL not configured. Please set VITE_REWRITE_API_URL in .env');
             }
-            
+
             const response = await new Promise<any>((resolve, reject) => {
                 chrome.runtime.sendMessage({
                     type: 'API_CALL',
@@ -554,11 +565,11 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             if (!opts || opts.length === 0) {
                 console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
             }
-            
+
             // Store usage data from API response
             if ((response as any)?.data?.usage) {
                 const usage = (response as any).data.usage;
-                chrome.storage.local.set({ 
+                chrome.storage.local.set({
                     dailyUsage: {
                         dailyUsed: usage.dailyUsed || 0,
                         dailyLimit: usage.dailyLimit || 50,
@@ -567,14 +578,29 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 });
                 log('Updated usage stats', usage);
             }
-            
+
             return opts;
         };
 
         // Normalizers to compare and display distinct suggestions
         const stripOuterQuotes = (s: string) => s.replace(/^\s*["']|["']\s*$/g, '');
-        const normalize = (s: string) => stripOuterQuotes(s).trim().replace(/[.!?]+$/,'').toLowerCase().replace(/\s+/g, ' ');
+        const normalize = (s: string) => stripOuterQuotes(s).trim().replace(/[.!?]+$/, '').toLowerCase().replace(/\s+/g, ' ');
         const toDisplay = (s: string) => stripOuterQuotes(s).trim();
+
+        // Helper to split accidentally combined responses (e.g. "Option 1" "Option 2")
+        const splitCombinedResponse = (s: string): string[] => {
+            // Look for pattern: "text" "text" OR "text"\n"text"
+            // This regex matches a closing quote, optional whitespace/newline, and an opening quote
+            if (s.match(/["']\s*[\r\n]*\s*["']/)) {
+                // Split by the gap between quotes, keeping the content
+                // We'll just use a simple regex to extract all quoted parts
+                const matches = s.match(/["']([^"']+)["']/g);
+                if (matches && matches.length > 1) {
+                    return matches.map(m => stripOuterQuotes(m));
+                }
+            }
+            return [s];
+        };
 
         // Collect up to two distinct options, retrying briefly if duplicates
         const unique: string[] = [];
@@ -583,22 +609,27 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         while (unique.length < 2 && attempts < 3) {
             const batch = await callApiOnce();
             for (const raw of batch) {
-                const norm = normalize(raw);
-                if (!norm) continue;
-                if (!seen.has(norm)) {
-                    seen.add(norm);
-                    unique.push(toDisplay(raw));
+                // Handle potential combined responses
+                const parts = splitCombinedResponse(raw);
+                for (const part of parts) {
+                    const norm = normalize(part);
+                    if (!norm) continue;
+                    if (!seen.has(norm)) {
+                        seen.add(norm);
+                        unique.push(toDisplay(part));
+                    }
+                    if (unique.length >= 2) break;
                 }
                 if (unique.length >= 2) break;
             }
             attempts++;
         }
-        
+
         // API response logging and error handling are performed within callApiOnce()
-        
+
         // Log the actual options we received
         // Raw logging now occurs within callApiOnce; unique set is logged below
-        
+
         if (unique.length > 0) {
             console.log('[Boss Dial] Got rewrite options (deduped):', unique);
             console.log('[Boss Dial] Mode used for rewrite:', mode);
@@ -609,7 +640,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 // Update existing popover in place - NEVER recreate
                 const texts = Array.from(existing.querySelectorAll('.bd-card-text')) as HTMLElement[];
                 const loaders = Array.from(existing.querySelectorAll('.bd-card-loader')) as HTMLElement[];
-                
+
                 unique.forEach((opt: string, idx: number) => {
                     if (texts[idx]) {
                         const clean = opt.replace(/^[(\"\")']|[(\"\")']$/g, '').replace(/^[\"']|[\"']$/g, '');
@@ -620,10 +651,27 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                         loaders[idx].style.display = 'none'; // Hide spinner
                     }
                 });
-                
+
+                // Fix: Ensure ALL loaders are hidden, even if fewer options returned
+                loaders.forEach((loader, idx) => {
+                    if (idx >= unique.length) {
+                        loader.style.display = 'none';
+                        // clear text if no option for this card
+                        if (texts[idx]) texts[idx].textContent = '';
+                    }
+                });
+
                 // Clear loading state
                 existing.querySelectorAll('.bd-error').forEach(el => el.remove());
-                existing.querySelectorAll('.bd-card').forEach(el => el.classList.remove('loading'));
+                existing.querySelectorAll('.bd-card').forEach(el => {
+                    el.classList.remove('loading');
+                    // Fix: Re-enable buttons that were disabled during loading
+                    el.querySelectorAll('button').forEach(btn => {
+                        if (btn.dataset.action === 'replace' || btn.dataset.action === 'copy') {
+                            btn.disabled = false;
+                        }
+                    });
+                });
                 console.log('[Boss Dial] Updated suggestions in place without recreating UI');
             } else {
                 // No existing popover - create new one (first time only)
@@ -640,7 +688,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 responseStatus: 'n/a',
                 responseStatusText: 'n/a'
             });
-            
+
             // Clear loading state when no options returned
             const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
             if (existing) {
@@ -650,10 +698,10 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 loaders.forEach(l => l.style.display = 'none');
                 existing.querySelectorAll('.bd-card').forEach(el => el.classList.remove('loading'));
             }
-            
+
             showNotification('No rewrite options from API. Check console for details.', 'error');
         }
-        
+
     } catch (error: unknown) {
         console.error('[Boss Dial] Rewrite error:', error);
         const err = error as Error;
@@ -662,7 +710,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             stack: err.stack,
             name: err.name
         });
-        
+
         // Clear loading state on error
         const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
         if (existing) {
@@ -670,11 +718,19 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             const loaders = Array.from(existing.querySelectorAll('.bd-card-loader')) as HTMLElement[];
             texts.forEach(t => t.style.opacity = '1');
             loaders.forEach(l => l.style.display = 'none');
-            existing.querySelectorAll('.bd-card').forEach(el => el.classList.remove('loading'));
+            existing.querySelectorAll('.bd-card').forEach(el => {
+                el.classList.remove('loading');
+                // Fix: Re-enable buttons on error
+                el.querySelectorAll('button').forEach(btn => {
+                    if (btn.dataset.action === 'replace' || btn.dataset.action === 'copy') {
+                        btn.disabled = false;
+                    }
+                });
+            });
         }
-        
+
         let errorMessage = 'Failed to rewrite text. Please try again.';
-        
+
         // Check for quota exceeded (429) - show user-friendly message
         if (err.message.includes('QUOTA_EXCEEDED') || err.message.includes('429')) {
             // Try to extract usage info from error message (format: "used/limit rewrites")
@@ -702,7 +758,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             errorMessage = 'Service temporarily unavailable. Please try again.';
             console.error('[Boss Dial] API Error details:', err.message);
         }
-        
+
         showNotification(errorMessage, 'error');
     }
 }
@@ -766,14 +822,14 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         console.log('[Boss Dial] Removing existing popovers before creating new one. Count:', existingPopovers.length);
         forceRemoveAllPopovers();
     }
-    
+
     removeExistingOptions();
-    
+
     // Capture the current selection range so it persists across mode switches
     let selectionStart = 0;
     let selectionEnd = 0;
     let selectionRange: Range | null = null;
-    
+
     if (targetEl instanceof HTMLTextAreaElement || targetEl instanceof HTMLInputElement) {
         selectionStart = targetEl.selectionStart || 0;
         selectionEnd = targetEl.selectionEnd || 0;
@@ -785,7 +841,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             console.log('[Boss Dial] Captured contenteditable selection range');
         }
     }
-    
+
     // Add CSS for mode visuals and button styling
     const styleEl = document.createElement('style');
     styleEl.textContent = `
@@ -834,7 +890,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         }
     `;
     document.head.appendChild(styleEl);
-    
+
     // Create beautiful popover with dial
     const root = document.createElement('div');
     root.className = 'bossdial-popover';
@@ -842,11 +898,11 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', 'Boss Dial – rewrite suggestions');
-    
+
     // Calculate approximate content height - increased for always-visible modes
     const estimatedHeight = 380; // Increased from 300 to account for mode buttons
     const maxWidth = 320;
-    
+
     Object.assign(root.style, {
         position: 'fixed',
         maxWidth: `${Math.max(260, Math.min(320, window.innerWidth - 16))}px`,
@@ -867,11 +923,11 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     // Positioning: compute using actual rendered size and keep updated
     const posCleanupFns: Array<() => void> = [];
     let isUpdatingContent = false; // Flag to prevent repositioning during content updates
-    
+
     const recalcPosition = () => {
         // Don't reposition while updating content to prevent bouncing
         if (isUpdatingContent) return;
-        
+
         const rect = targetEl.getBoundingClientRect();
         const scrollX = window.scrollX;
         const scrollY = window.scrollY;
@@ -899,7 +955,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     // Observe target element changes only (not root to avoid repositioning on content update)
     const posObsTarget = new ResizeObserver(() => recalcPosition());
     posObsTarget.observe(targetEl);
-    posCleanupFns.push(() => { try { posObsTarget.disconnect(); } catch {} });
+    posCleanupFns.push(() => { try { posObsTarget.disconnect(); } catch { } });
 
     // Beautiful UI with dial and cards
     root.innerHTML = `
@@ -940,8 +996,8 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         
         <div class="bd-options">
             ${options.map((option: string, index: number) => {
-                const cleanOption = option.replace(/^["']|["']$/g, '');
-                return `
+        const cleanOption = option.replace(/^["']|["']$/g, '');
+        return `
                     <div class="bd-card" data-option="${index}">
                         <div class="bd-card-content">
                             <div class="bd-card-text">${cleanOption}</div>
@@ -955,7 +1011,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                         </div>
                     </div>
                 `;
-            }).join('')}
+    }).join('')}
         </div>
         
         <div style="margin-top: 12px; text-align: center; display: flex; gap: 8px; justify-content: center;">
@@ -972,11 +1028,11 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     const focusAt = (i: number) => {
         if (!focusables.length) return;
         focusIndex = Math.max(0, Math.min(i, focusables.length - 1));
-        try { focusables[focusIndex].focus(); } catch {}
+        try { focusables[focusIndex].focus(); } catch { }
     };
     // Initial focus to the selected chip or first control
     const selectedChip = root.querySelector<HTMLElement>('.bd-chip.selected') || focusables[0];
-    if (selectedChip) { try { selectedChip.focus(); } catch {} }
+    if (selectedChip) { try { selectedChip.focus(); } catch { } }
     root.addEventListener('keydown', (e: KeyboardEvent) => {
         if (e.key === 'Tab') {
             e.preventDefault();
@@ -1000,7 +1056,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     const debugId = Date.now();
     // Reduce noise: keep one creation log
     console.log(`[Boss Dial] Popover opened (${options.length} options)`);
-    
+
     // Observe unexpected removal
     const removalObserver = new MutationObserver((mutations) => {
         mutations.forEach(m => {
@@ -1022,9 +1078,9 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     (removeExistingOptions as any) = function patchedRemoveExistingOptions() {
         console.log(`[Boss Dial] Close popover`);
         originalRemoveExistingOptions();
-        try { removalObserver.disconnect(); } catch {}
+        try { removalObserver.disconnect(); } catch { }
         // Cleanup positioning listeners/observers
-        try { posCleanupFns.forEach(fn => fn()); posCleanupFns.length = 0; } catch {}
+        try { posCleanupFns.forEach(fn => fn()); posCleanupFns.length = 0; } catch { }
     };
     // --- DEBUG ENHANCEMENTS END ---
 
@@ -1032,16 +1088,16 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     function setPopoverLoading(isLoading: boolean) {
         // Prevent repositioning during content updates
         isUpdatingContent = isLoading;
-        
+
         const cards = Array.from(root.querySelectorAll('.bd-card')) as HTMLElement[];
         cards.forEach((card) => {
             const textEl = card.querySelector('.bd-card-text') as HTMLElement | null;
             const loaderEl = card.querySelector('.bd-card-loader') as HTMLElement | null;
             const btns = Array.from(card.querySelectorAll('button')) as HTMLButtonElement[];
-            
+
             card.classList.toggle('loading', isLoading);
             btns.forEach((b) => (b.disabled = isLoading && (b.dataset.action === 'replace' || b.dataset.action === 'copy')));
-            
+
             // Show/hide spinner overlay - keep text visible but slightly dimmed
             if (isLoading) {
                 if (loaderEl) loaderEl.style.display = 'flex';
@@ -1078,7 +1134,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             // Re-focus the original target so selection stays valid for replacements
             if (targetEl && (targetEl as HTMLElement).focus) {
                 setTimeout(() => {
-                    try { (targetEl as HTMLElement).focus({ preventScroll: true }); } catch {}
+                    try { (targetEl as HTMLElement).focus({ preventScroll: true }); } catch { }
                 }, 0);
             }
         }
@@ -1088,7 +1144,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         // Allow a short delay before releasing so any click handlers run while protected
         setTimeout(() => { fabClickInProgress = false; }, 300); // Increased from 150 to 300
     }); // Removed capture phase
-    
+
     // Ensure focus retention on the text field while interacting with the popup
     Array.from(root.querySelectorAll('button')).forEach(button => {
         button.addEventListener('mousedown', (e) => {
@@ -1098,24 +1154,24 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             fabClickInProgress = true;
             // Do not trigger mode change on mousedown to avoid double-invocation
         });
-        
+
         button.addEventListener('click', (e) => {
             // Keep dialog open and focused on the text input
             // quiet
             e.stopPropagation();
             // Don't preventDefault here to allow normal text selection to work
-            
+
             // Explicitly set flag to keep FAB open during button interaction
             fabClickInProgress = true;
-            
+
             // Process button actions directly here to avoid relying on bubbling
             if (button.classList.contains('bd-chip') && button.dataset.mode) {
                 try {
                     // Also handle in click event in case mousedown was missed
-                    
+
                     // Apply mode changes (let selectMode update currentMode so it can detect change)
                     selectMode(button.dataset.mode);
-                    
+
                     // Make sure popover remains open
                     setTimeout(() => {
                         if (targetEl && targetEl.focus) {
@@ -1149,14 +1205,14 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             } else if (button.id === 'regenerateOptions') {
                 showNotification('Generating new options...');
                 // Keep popover persistent; show loading state
-                try { setPopoverLoading(true); } catch {}
+                try { setPopoverLoading(true); } catch { }
                 makeRewriteRequest(currentText, currentMode, targetEl);
             } else if (button.id === 'closePopover') {
                 // Ensure guard doesn't block removal
                 fabClickInProgress = false;
                 removeExistingOptions();
             }
-            
+
             // Don't allow focus to change until we're done
             setTimeout(() => {
                 try {
@@ -1172,35 +1228,35 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     let currentMode = 'confident';
     let currentText = originalText; // Store the text for mode switching
     let modeChangeTimer: number | null = null; // debounce timer id
-    
+
     function selectMode(mode: string) {
         const previousMode = currentMode;
         currentMode = mode;
         console.log(`[Boss Dial] Mode selected: ${mode} (previous: ${previousMode})`);
         // quiet
-        
+
         // Update chip selection
         root.querySelectorAll('.bd-chip').forEach(chip => {
             const chipMode = (chip as HTMLElement).dataset.mode;
             const isSelected = chipMode === mode;
             chip.classList.toggle('selected', isSelected);
         });
-        
+
         // Ensure popover is still in DOM
         if (!root.isConnected) {
             console.log(`[Boss Dial] Root element disconnected during mode change!`);
             return;
         }
-        
+
         try {
             // Update needle position and color based mode - with defensive coding
             applyModeVisuals(mode);
-            
+
             // AUTO-REGENERATE: Generate new suggestions when mode changes
             if (previousMode !== mode && currentText) {
                 console.log(`[Boss Dial] Mode changed: ${previousMode} → ${mode}`);
                 showNotification(`Generating ${mode} suggestions...`, 'info');
-                
+
                 // Debounce rapid toggles to avoid spamming the API
                 if (modeChangeTimer) {
                     clearTimeout(modeChangeTimer);
@@ -1208,7 +1264,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                 }
                 // Clear interaction lock and show loading in existing popover (keep it persistent)
                 fabClickInProgress = false;
-                try { setPopoverLoading(true); } catch {}
+                try { setPopoverLoading(true); } catch { }
                 // Schedule API call with safety check
                 modeChangeTimer = window.setTimeout(() => {
                     // Just make the request - the in-place update logic will handle it
@@ -1220,7 +1276,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             console.log(`[Boss Dial] Error in applyModeVisuals:`, error);
             // Continue execution even if visuals fail
         }
-        
+
         // Store the selected mode
         console.log('[Boss Dial] Mode selected and stored:', mode);
     }
@@ -1243,30 +1299,30 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         // Remove any leftover emoji nodes if present (cleanup older versions)
         element.querySelectorAll('.fire-animation').forEach(el => el.remove());
     }
-    
+
     // Separate function for visual updates to isolate any potential issues
     function applyModeVisuals(mode: string) {
         const needle = root.querySelector('.needle');
         // Get the second path element (the colored one) - index 1
         const paths = root.querySelectorAll('.ring path');
         const colorPath = paths[1]; // The second path is the colored one
-        
+
         if (needle && colorPath) {
             // Add transition for smooth movement
             (needle as HTMLElement).style.transition = 'transform 0.3s ease';
             // Add transition for color changes
             (colorPath as SVGElement).style.transition = 'stroke 0.3s ease';
-            
-            switch(mode) {
+
+            switch (mode) {
                 case 'polite-firm':
                     // Position at the left side of the half-circle
                     (needle as HTMLElement).style.transform = 'rotate(-60deg)';
                     // Teal color for polite-firm mode
                     colorPath.setAttribute('stroke', '#14B8A6');
-                    
+
                     // Remove any fire animations from previous mode
                     removeFireAnimations(root);
-                    
+
                     console.log(`[Boss Dial][DBG ${debugId}] Applied polite-firm visuals`);
                     break;
                 case 'confident':
@@ -1274,10 +1330,10 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                     (needle as HTMLElement).style.transform = 'rotate(0deg)';
                     // Purple/blue color for confident mode
                     colorPath.setAttribute('stroke', '#4F46E5');
-                    
+
                     // Remove any fire animations from previous mode
                     removeFireAnimations(root);
-                    
+
                     console.log(`[Boss Dial][DBG ${debugId}] Applied confident visuals`);
                     break;
                 case 'no-nonsense':
@@ -1285,13 +1341,13 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                     (needle as HTMLElement).style.transform = 'rotate(90deg)';
                     // Intense orange color for no-nonsense mode - more vibrant
                     colorPath.setAttribute('stroke', '#FF5700');
-                    
+
                     // Make the needle color match the arc
                     const needleLine = root.querySelector('.needle line');
                     if (needleLine) {
                         needleLine.setAttribute('stroke', '#FF5700');
                     }
-                    
+
                     const needlePoint = root.querySelector('.needle circle:first-child');
                     if (needlePoint) {
                         needlePoint.setAttribute('fill', '#FF5700');
@@ -1321,19 +1377,19 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     root.addEventListener('click', (e) => {
         // Stop event from propagating to prevent any unexpected closures
         e.stopPropagation();
-        
-        console.log(`[Boss Dial][DBG ${debugId}] root click handler start`, { 
-            targetTag: (e.target as HTMLElement).tagName, 
-            class: (e.target as HTMLElement).className 
+
+        console.log(`[Boss Dial][DBG ${debugId}] root click handler start`, {
+            targetTag: (e.target as HTMLElement).tagName,
+            class: (e.target as HTMLElement).className
         });
-        
+
         // Only handle non-button elements here since buttons have their own direct handlers
         const target = e.target as HTMLElement;
         if (target.tagName === 'BUTTON') {
             console.log(`[Boss Dial][DBG ${debugId}] Ignoring button click in root handler (handled by direct listeners)`);
             return;
         }
-        
+
         // Handle any remaining clicks on non-button elements
         console.log(`[Boss Dial][DBG ${debugId}] root click handler end (non-button element)`);
     });
@@ -1343,7 +1399,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         root.style.visibility = 'visible';
         root.style.opacity = '1';
         root.style.transform = 'scale(1)';
-        
+
         // Animate the needle
         const needle = root.querySelector('.needle');
         if (needle) {
@@ -1352,9 +1408,9 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
             }, 300);
         }
     });
-    
+
     // Position is computed and logged via recalcPosition()
-    
+
     // Disabled auto-close during deep debugging of mode switching
     console.log('[Boss Dial][DBG] Auto-close disabled for debugging session');
 }
@@ -1365,7 +1421,7 @@ function removeExistingOptions() {
         console.log('[Boss Dial][DBG] removeExistingOptions called but fabClickInProgress=true, keeping popover open');
         return;
     }
-    
+
     const overlays = document.querySelectorAll('.bossdial-popover');
     if (!overlays.length) return;
     console.log('[Boss Dial][DBG] removeExistingOptions called. Overlay count=', overlays.length, 'Stack=', new Error('trace').stack);
@@ -1382,7 +1438,7 @@ function removeExistingOptions() {
                 el.style.transform = 'scale(1)';
                 return;
             }
-            
+
             if (el.parentNode) {
                 el.remove();
                 console.log('[Boss Dial][DBG] Overlay node removed (animation end) id attr=', el.id || '(none)');
@@ -1396,7 +1452,7 @@ function forceRemoveAllPopovers() {
     // This is used to prevent multiple popovers when mode switching
     const overlays = document.querySelectorAll('.bossdial-popover');
     if (!overlays.length) return;
-    
+
     console.log('[Boss Dial][DBG] forceRemoveAllPopovers called. Overlay count=', overlays.length);
     overlays.forEach(overlay => {
         const el = overlay as HTMLElement;
@@ -1409,10 +1465,10 @@ function forceRemoveAllPopovers() {
 
 // Replace text at stored selection (used after mode switches when selection may be lost)
 function replaceTextAtStoredSelection(
-    element: HTMLElement, 
-    newText: string, 
-    storedStart: number, 
-    storedEnd: number, 
+    element: HTMLElement,
+    newText: string,
+    storedStart: number,
+    storedEnd: number,
     storedRange: Range | null
 ) {
     // Slack: prefer execCommand to trigger app handlers and preserve behavior
@@ -1421,7 +1477,7 @@ function replaceTextAtStoredSelection(
             const undo = replaceSelectionInSlack(newText);
             if (undo) return; // already handled
         }
-    } catch {}
+    } catch { }
 
     if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
         const inputElement = element as HTMLInputElement | HTMLTextAreaElement;
@@ -1435,7 +1491,7 @@ function replaceTextAtStoredSelection(
         console.log('[Boss Dial] Replaced text using stored selection:', { start, end, newText });
         return;
     }
-    
+
     // For contenteditable, try to use stored range
     if (storedRange && element.contains(storedRange.commonAncestorContainer)) {
         try {
@@ -1448,7 +1504,7 @@ function replaceTextAtStoredSelection(
             console.warn('[Boss Dial] Failed to use stored range:', e);
         }
     }
-    
+
     // Fallback to current selection
     const selection = window.getSelection();
     if (selection && selection.rangeCount > 0) {
@@ -1470,7 +1526,7 @@ function replaceSelectedText(element: HTMLElement, newText: string) {
             const undo = replaceSelectionInSlack(newText);
             if (undo) return; // already handled
         }
-    } catch {}
+    } catch { }
 
     if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
         const inputElement = element as HTMLInputElement | HTMLTextAreaElement;
@@ -1482,16 +1538,16 @@ function replaceSelectedText(element: HTMLElement, newText: string) {
         inputElement.dispatchEvent(new Event('input', { bubbles: true }));
         return;
     }
-    
+
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return;
-    
+
     const range = selection.getRangeAt(0);
     if (element.contains(range.commonAncestorContainer)) {
         range.deleteContents();
         range.insertNode(document.createTextNode(newText));
         selection.removeAllRanges();
-        
+
         // Trigger input event for contenteditable elements
         element.dispatchEvent(new Event('input', { bubbles: true }));
     }
@@ -1500,7 +1556,7 @@ function replaceSelectedText(element: HTMLElement, newText: string) {
 // Initialize on page load
 function init() {
     console.log('[Boss Dial] Initializing content script...');
-    
+
     // Check if extension context is valid
     try {
         if (!chrome.storage) {
@@ -1513,7 +1569,7 @@ function init() {
         showNotification('Boss Dial: Please refresh the page after extension update');
         return;
     }
-    
+
     checkAuthState().then(authenticated => {
         if (authenticated) {
             console.log('[Boss Dial] User authenticated, starting editor detection');
