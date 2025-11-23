@@ -134,14 +134,11 @@ function detectEditors() {
         '.CodeMirror', // CodeMirror
         '[data-qa="message_input"]', // Slack
         '.notranslate', // Gmail compose
-        '.ui-tree__title', // Detected in your logs
         '[data-testid*="input"]',
         '[data-testid*="text"]',
         '[data-testid*="editor"]',
         '[aria-label*="text"]',
-        '[aria-label*="message"]',
         '[aria-label*="compose"]',
-        '[placeholder]', // Elements with placeholder often accept text input
     ];
 
     function handleFocus(event: FocusEvent) {
@@ -195,6 +192,20 @@ function detectEditors() {
             matchesSelectors: selectors.some(selector => element.matches(selector)),
             finalResult: isEditable
         });
+
+        // STRICT VALIDATION: If it matched a selector but isn't a standard input/editable,
+        // ensure it really looks like an editor (has correct role).
+        // This filters out buttons/list items that might match broad selectors.
+        if (isEditable) {
+            const isStandardInput = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+            const isContentEditable = element.isContentEditable || element.getAttribute('contenteditable') === 'true';
+            const hasEditorRole = element.getAttribute('role') === 'textbox' || element.getAttribute('role') === 'combobox';
+
+            if (!isStandardInput && !isContentEditable && !hasEditorRole) {
+                console.log('[Boss Dial] False positive detected: Matched selector but lacks editor characteristics (role/contenteditable)');
+                return;
+            }
+        }
 
         if (isEditable) {
             console.log('[Boss Dial] Editable element detected, checking auth...');
