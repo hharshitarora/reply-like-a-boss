@@ -23,7 +23,7 @@ const auth = getAuth(app);
 
 function $(id: string) { return document.getElementById(id); }
 
-function setStatus(msg: string, kind: 'info'|'success'|'error' = 'info') {
+function setStatus(msg: string, kind: 'info' | 'success' | 'error' = 'info') {
   const el = $('status');
   if (!el) return;
   el.style.display = 'block';
@@ -57,8 +57,8 @@ async function clearIdentityTokens(prevToken?: string): Promise<void> {
     });
     // Try to revoke on Google side (best-effort; no-cors)
     try {
-      fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(prevToken)}`, { mode: 'no-cors' }).catch(() => {});
-    } catch {}
+      fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(prevToken)}`, { mode: 'no-cors' }).catch(() => { });
+    } catch { }
   }
 
   // Clear any other cached tokens the browser may hold
@@ -110,15 +110,24 @@ function updateUsageBadge() {
     const usageNumber = $('usageNumber') as HTMLElement | null;
     const usageProgress = $('usageProgress') as HTMLElement | null;
     const usageFooter = $('usageFooter') as HTMLElement | null;
-    
+
     if (!usageNumber || !usageProgress || !usageFooter) return;
-    
-    const usage = result.dailyUsage || { dailyUsed: 0, dailyLimit: 50, remaining: 50 };
+
+    const today = new Date().toISOString().split('T')[0];
+    let usage = result.dailyUsage || { dailyUsed: 0, dailyLimit: 50, remaining: 50, date: today };
+
+    // Check if usage data is from a previous day
+    if (usage.date !== today) {
+      // Reset for display purposes (and update storage to avoid repeated checks)
+      usage = { dailyUsed: 0, dailyLimit: usage.dailyLimit || 50, remaining: usage.dailyLimit || 50, date: today };
+      chrome.storage.local.set({ dailyUsage: usage });
+    }
+
     const percentage = Math.min(100, (usage.dailyUsed / usage.dailyLimit) * 100);
-    
+
     usageNumber.textContent = String(usage.dailyUsed);
     usageProgress.style.width = `${percentage}%`;
-    
+
     if (usage.dailyUsed >= usage.dailyLimit) {
       usageFooter.textContent = '🚫 Daily limit reached';
       usageFooter.style.color = '#DC2626';
@@ -142,14 +151,14 @@ function updateUI(user: any) {
   const footerText = $('footerText') as HTMLElement | null;
   const userAvatar = $('userAvatar') as HTMLElement | null;
   const userEmail = $('userEmail') as HTMLElement | null;
-  
+
   if (!authSection || !userSection || !googleBtn || !magicBtn || !signOutBtn || !status || !footerText) return;
 
   if (user) {
     // Show user section, hide auth section
     authSection.style.display = 'none';
     userSection.style.display = 'block';
-    
+
     // Update user info
     if (userAvatar && userEmail) {
       const email = user.email || 'User';
@@ -157,16 +166,16 @@ function updateUI(user: any) {
       userAvatar.textContent = initial;
       userEmail.textContent = email;
     }
-    
+
     // Update usage badge
     updateUsageBadge();
-    
+
     // Set up sign out button
     signOutBtn.onclick = async () => {
       try {
         setStatus('Signing out…', 'info');
         signOutBtn.classList.add('loading');
-        
+
         // 1) Sign out of Firebase session in the extension
         await signOut(auth);
 
@@ -204,26 +213,26 @@ function updateUI(user: any) {
         signOutBtn.classList.remove('loading');
       }
     };
-    
+
     setStatus(`Signed in as ${user.email || 'User'}`, 'success');
     footerText.textContent = 'You are signed in. Close this popup.';
   } else {
     // Show auth section, hide user section
     authSection.style.display = 'block';
     userSection.style.display = 'none';
-    
+
     // Set up sign in buttons
-    googleBtn.onclick = async () => { 
-      try { 
+    googleBtn.onclick = async () => {
+      try {
         googleBtn.classList.add('loading');
-        await signIn(); 
-      } catch (e) { 
-        setStatus((e as any)?.message || 'Sign in failed', 'error'); 
+        await signIn();
+      } catch (e) {
+        setStatus((e as any)?.message || 'Sign in failed', 'error');
       } finally {
         googleBtn.classList.remove('loading');
       }
     };
-    
+
     magicBtn.style.display = 'none'; // Single path only
     status.style.display = 'none';
     footerText.textContent = 'Sign in to activate the extension on text fields';
@@ -234,7 +243,7 @@ function main() {
   onAuthStateChanged(auth, (user) => updateUI(user));
   onIdTokenChanged(auth, async (user) => persistUser(user));
   updateUI(auth.currentUser);
-  
+
   // Refresh usage badge every 5 seconds when popup is open
   setInterval(() => {
     if (auth.currentUser) {

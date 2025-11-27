@@ -294,7 +294,8 @@ function injectFab(targetEl: HTMLElement) {
 
         // Get selected text
         let selectedText = getSelectedText(targetEl);
-        console.log('[Boss Dial] Selected text:', selectedText);
+        // Sensitive data logging removed for production
+        log('Selected text length:', selectedText?.length);
 
         if (!selectedText || selectedText.trim().length === 0) {
             // Check if demo mode is enabled via environment variable
@@ -509,8 +510,8 @@ function showNotification(message: string, type: 'info' | 'error' | 'success' = 
 
 // Make API call with selected mode
 async function makeRewriteRequest(selectedText: string, mode: string, targetEl: HTMLElement) {
-    console.log('[Boss Dial] Making API request with mode:', mode);
-    console.log('[Boss Dial] Text to rewrite:', selectedText);
+    log('Making API request with mode:', mode);
+    // Sensitive data logging removed for production
 
     // Check for empty text
     if (!selectedText || selectedText.trim().length === 0) {
@@ -522,8 +523,8 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
     // Production mode - always use real API
 
     // Enhanced logging for API tracking
-    console.log('[Boss Dial] Using production API mode');
-    console.log('[Boss Dial] Making API request for text:', selectedText ? (selectedText.length > 50 ? selectedText.substring(0, 50) + '...' : selectedText) : 'empty');
+    log('Using production API mode');
+    log('Making API request for text length:', selectedText?.length);
 
     // No offline fallback: always talk to the API. Any failure will surface as an error.
 
@@ -533,10 +534,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         console.log('[Boss Dial] Got auth data for API call');
 
         console.log('[Boss Dial] Making API request via background script...');
-        console.log('[Boss Dial] Request payload:', {
-            input: selectedText,
-            mode: mode
-        });
+        // Sensitive payload logging removed for production
 
         // Helper to call API once and return options array
         const callApiOnce = async (): Promise<string[]> => {
@@ -584,7 +582,8 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                     dailyUsage: {
                         dailyUsed: usage.dailyUsed || 0,
                         dailyLimit: usage.dailyLimit || 50,
-                        remaining: usage.remaining || 0
+                        remaining: usage.remaining || 0,
+                        date: new Date().toISOString().split('T')[0] // Store date for reset check
                     }
                 });
                 log('Updated usage stats', usage);
@@ -642,8 +641,8 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         // Raw logging now occurs within callApiOnce; unique set is logged below
 
         if (unique.length > 0) {
-            console.log('[Boss Dial] Got rewrite options (deduped):', unique);
-            console.log('[Boss Dial] Mode used for rewrite:', mode);
+            log('Got rewrite options count:', unique.length);
+            log('Mode used for rewrite:', mode);
             showNotification('Received suggestions from API successfully', 'success');
             // Always update in place if popover exists
             const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
