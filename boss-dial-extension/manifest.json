@@ -34,7 +34,29 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://*.slack.com/*",
+        "https://mail.google.com/*",
+        "https://chat.google.com/*",
+        "https://docs.google.com/*",
+        "https://www.linkedin.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://discord.com/*",
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.notion.so/*",
+        "https://app.asana.com/*",
+        "https://trello.com/*",
+        "https://basecamp.com/*",
+        "https://www.figma.com/*",
+        "https://github.com/*",
+        "https://twitter.com/*",
+        "https://x.com/*"
+      ],
       "js": ["content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
