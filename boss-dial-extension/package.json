@@ -16,7 +16,5 @@
     "vite": "^4.5.3",
     "vite-plugin-static-copy": "^0.17.1"
   },
-  "dependencies": {
-    "firebase": "^10.13.1"
-  }
+  "dependencies": {}
 }

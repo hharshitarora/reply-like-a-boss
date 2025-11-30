@@ -1,25 +1,31 @@
-// Boss Dial Popup - Production auth
-// Single path: Chrome Identity OAuth -> Firebase signInWithCredential -> persist token
-
-import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, onIdTokenChanged, signOut, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+// Boss Dial Popup - Production auth (No Firebase SDK - Uses REST API directly)
+// Single path: Chrome Identity OAuth -> Firebase REST API -> persist token
+// This eliminates all remote code references required for Manifest V3 compliance
 
 declare const chrome: any;
 
-const firebaseConfig = {
-  apiKey: (import.meta as any).env?.VITE_FIREBASE_API_KEY,
-  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID
-};
+// Firebase configuration from environment variables
+const FIREBASE_API_KEY = (import.meta as any).env?.VITE_FIREBASE_API_KEY || '';
+const FIREBASE_PROJECT_ID = (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID || '';
 
 // Validate Firebase config at runtime
-if (!firebaseConfig.apiKey || !firebaseConfig.authDomain || !firebaseConfig.projectId) {
-  console.error('Missing Firebase configuration. Please set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID in .env');
+if (!FIREBASE_API_KEY || !FIREBASE_PROJECT_ID) {
+  console.error('Missing Firebase configuration. Please set VITE_FIREBASE_API_KEY and VITE_FIREBASE_PROJECT_ID in .env');
   throw new Error('Firebase configuration is incomplete. Extension cannot initialize.');
 }
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// User data interface
+interface UserData {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  idToken: string;
+  refreshToken: string;
+  expiresAt: number;
+}
+
+// Current user state
+let currentUser: UserData | null = null;
 
 function $(id: string) { return document.getElementById(id); }
 
@@ -31,9 +37,68 @@ function setStatus(msg: string, kind: 'info' | 'success' | 'error' = 'info') {
   el.className = `status ${kind}`;
 }
 
+// Firebase REST API: Sign in with Google OAuth access token
+async function firebaseSignInWithGoogle(accessToken: string): Promise<UserData> {
+  const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${FIREBASE_API_KEY}`;
+  
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      requestUri: `https://${FIREBASE_PROJECT_ID}.firebaseapp.com/__/auth/handler`,
+      postBody: `access_token=${accessToken}&providerId=google.com`,
+      returnSecureToken: true,
+      returnIdpCredential: true
+    })
+  });
+  
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: { message: 'Unknown error' } }));
+    throw new Error(error.error?.message || 'Firebase sign-in failed');
+  }
+  
+  const data = await response.json();
+  
+  // Calculate token expiration (default 1 hour)
+  const expiresIn = parseInt(data.expiresIn || '3600', 10);
+  const expiresAt = Date.now() + (expiresIn * 1000);
+  
+  return {
+    uid: data.localId,
+    email: data.email || null,
+    displayName: data.displayName || data.email || null,
+    idToken: data.idToken,
+    refreshToken: data.refreshToken,
+    expiresAt: expiresAt
+  };
+}
+
+// Firebase REST API: Refresh ID token
+async function refreshIdToken(refreshToken: string): Promise<{ idToken: string; expiresAt: number }> {
+  const url = `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`;
+  
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`
+  });
+  
+  if (!response.ok) {
+    throw new Error('Token refresh failed');
+  }
+  
+  const data = await response.json();
+  const expiresIn = parseInt(data.expires_in || '3600', 10);
+  
+  return {
+    idToken: data.id_token,
+    expiresAt: Date.now() + (expiresIn * 1000)
+  };
+}
+
+// Chrome Identity OAuth login
 async function chromeIdentityLogin(): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
-    // Ensure oauth2 client_id is present in manifest.json
     chrome.identity.getAuthToken({ interactive: true }, (token: string) => {
       if (chrome.runtime.lastError) {
         return reject(new Error(chrome.runtime.lastError.message));
@@ -44,9 +109,8 @@ async function chromeIdentityLogin(): Promise<string> {
   });
 }
 
-// Best-effort clearing of any cached Chrome Identity tokens, to force re-auth UI
+// Clear cached Chrome Identity tokens
 async function clearIdentityTokens(prevToken?: string): Promise<void> {
-  // Remove the specific token from cache if provided
   if (prevToken) {
     await new Promise<void>((resolve) => {
       try {
@@ -55,13 +119,12 @@ async function clearIdentityTokens(prevToken?: string): Promise<void> {
         resolve();
       }
     });
-    // Try to revoke on Google side (best-effort; no-cors)
+    // Try to revoke on Google side (best-effort)
     try {
       fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(prevToken)}`, { mode: 'no-cors' }).catch(() => { });
     } catch { }
   }
 
-  // Clear any other cached tokens the browser may hold
   await new Promise<void>((resolve) => {
     try {
       chrome.identity.clearAllCachedAuthTokens(() => resolve());
@@ -71,42 +134,135 @@ async function clearIdentityTokens(prevToken?: string): Promise<void> {
   });
 }
 
+// Main sign-in flow
 async function signIn(): Promise<void> {
   setStatus('Starting sign-in…');
-  // Proactively clear cached tokens so user is prompted
+  
+  // Clear cached tokens for fresh login
   await clearIdentityTokens();
+  
+  // Get OAuth access token from Chrome Identity
   const accessToken = await chromeIdentityLogin();
-  // Convert the Google OAuth access token to a Firebase credential
-  const credential = GoogleAuthProvider.credential(null, accessToken);
-  await signInWithCredential(auth, credential);
+  
+  setStatus('Authenticating with Firebase…');
+  
+  // Exchange for Firebase credentials via REST API
+  const user = await firebaseSignInWithGoogle(accessToken);
+  currentUser = user;
+  
+  // Persist to storage
+  await persistUser(user);
+  
   setStatus('Signed in!', 'success');
+  updateUI(user);
 }
 
-async function persistUser(user: any) {
+// Persist user data to chrome.storage
+async function persistUser(user: UserData | null): Promise<void> {
   if (user) {
-    const token = await user.getIdToken?.();
-    chrome.storage.local.set({
+    await chrome.storage.local.set({
       isAuthenticated: true,
       userEmail: user.email,
       userId: user.uid,
       displayName: user.displayName || user.email,
-      idToken: token,
-      tokenTimestamp: Date.now()
+      idToken: user.idToken,
+      refreshToken: user.refreshToken,
+      tokenTimestamp: Date.now(),
+      tokenExpiresAt: user.expiresAt
     });
   } else {
-    chrome.storage.local.set({
+    await chrome.storage.local.set({
       isAuthenticated: false,
       userEmail: null,
       userId: null,
       displayName: null,
       idToken: null,
-      tokenTimestamp: null
+      refreshToken: null,
+      tokenTimestamp: null,
+      tokenExpiresAt: null
     });
   }
 }
 
+// Load user from storage
+async function loadUserFromStorage(): Promise<UserData | null> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get([
+      'isAuthenticated', 'userEmail', 'userId', 'displayName',
+      'idToken', 'refreshToken', 'tokenExpiresAt'
+    ], async (result: any) => {
+      if (!result.isAuthenticated || !result.idToken) {
+        resolve(null);
+        return;
+      }
+      
+      // Check if token needs refresh (refresh 5 min before expiry)
+      const now = Date.now();
+      const expiresAt = result.tokenExpiresAt || 0;
+      const needsRefresh = now > (expiresAt - 5 * 60 * 1000);
+      
+      let idToken = result.idToken;
+      let tokenExpiresAt = expiresAt;
+      
+      if (needsRefresh && result.refreshToken) {
+        try {
+          const refreshed = await refreshIdToken(result.refreshToken);
+          idToken = refreshed.idToken;
+          tokenExpiresAt = refreshed.expiresAt;
+          
+          // Update stored token
+          await chrome.storage.local.set({
+            idToken: idToken,
+            tokenExpiresAt: tokenExpiresAt,
+            tokenTimestamp: Date.now()
+          });
+        } catch (error) {
+          console.error('Token refresh failed:', error);
+          // Token refresh failed, user needs to re-authenticate
+          resolve(null);
+          return;
+        }
+      }
+      
+      resolve({
+        uid: result.userId,
+        email: result.userEmail,
+        displayName: result.displayName,
+        idToken: idToken,
+        refreshToken: result.refreshToken,
+        expiresAt: tokenExpiresAt
+      });
+    });
+  });
+}
+
+// Sign out
+async function signOut(): Promise<void> {
+  // Get current cached token
+  let cachedToken: string | null = null;
+  await new Promise<void>((resolve) => {
+    try {
+      chrome.identity.getAuthToken({ interactive: false }, (token: any) => {
+        if (!chrome.runtime.lastError && token) {
+          cachedToken = token as string;
+        }
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+  });
+  
+  // Clear Chrome Identity tokens
+  await clearIdentityTokens(cachedToken || undefined);
+  
+  // Clear stored data
+  currentUser = null;
+  await persistUser(null);
+}
+
 function updateUsageBadge() {
-  chrome.storage.local.get(['dailyUsage'], (result) => {
+  chrome.storage.local.get(['dailyUsage'], (result: any) => {
     const usageNumber = $('usageNumber') as HTMLElement | null;
     const usageProgress = $('usageProgress') as HTMLElement | null;
     const usageFooter = $('usageFooter') as HTMLElement | null;
@@ -118,7 +274,6 @@ function updateUsageBadge() {
 
     // Check if usage data is from a previous day
     if (usage.date !== today) {
-      // Reset for display purposes (and update storage to avoid repeated checks)
       usage = { dailyUsed: 0, dailyLimit: usage.dailyLimit || 50, remaining: usage.dailyLimit || 50, date: today };
       chrome.storage.local.set({ dailyUsage: usage });
     }
@@ -141,7 +296,7 @@ function updateUsageBadge() {
   });
 }
 
-function updateUI(user: any) {
+function updateUI(user: UserData | null) {
   const authSection = $('authSection') as HTMLElement | null;
   const userSection = $('userSection') as HTMLElement | null;
   const googleBtn = $('googleSignInBtn') as HTMLButtonElement | null;
@@ -175,38 +330,12 @@ function updateUI(user: any) {
       try {
         setStatus('Signing out…', 'info');
         signOutBtn.classList.add('loading');
-
-        // 1) Sign out of Firebase session in the extension
-        await signOut(auth);
-
-        // 2) Clear and revoke any cached Chrome Identity tokens to force re-login UI next time
-        let cachedToken: string | null = null;
-        await new Promise<void>((resolve) => {
-          try {
-            chrome.identity.getAuthToken({ interactive: false }, (token: any) => {
-              if (!chrome.runtime.lastError && token) {
-                cachedToken = token as string;
-              }
-              resolve();
-            });
-          } catch {
-            resolve();
-          }
-        });
-        await clearIdentityTokens(cachedToken || undefined);
-
-        // 3) Proactively clear our stored auth snapshot
-        chrome.storage.local.set({
-          isAuthenticated: false,
-          userEmail: null,
-          userId: null,
-          displayName: null,
-          idToken: null,
-          tokenTimestamp: null
-        });
-
+        
+        await signOut();
+        
         setStatus('Signed out successfully!', 'success');
         footerText.textContent = 'Sign in to activate the extension on text fields';
+        updateUI(null);
       } catch (e) {
         setStatus((e as any)?.message || 'Sign out failed', 'error');
       } finally {
@@ -227,7 +356,18 @@ function updateUI(user: any) {
         googleBtn.classList.add('loading');
         await signIn();
       } catch (e) {
-        setStatus((e as any)?.message || 'Sign in failed', 'error');
+        const errorMessage = (e as any)?.message || 'Sign in failed';
+        
+        // Provide user-friendly error messages
+        if (errorMessage.includes('user closed') || errorMessage.includes('cancelled')) {
+          setStatus('Sign-in cancelled', 'info');
+        } else if (errorMessage.includes('network') || errorMessage.includes('fetch')) {
+          setStatus('Network error. Please check your connection and try again.', 'error');
+        } else if (errorMessage.includes('INVALID_IDP_RESPONSE')) {
+          setStatus('Authentication failed. Please try again.', 'error');
+        } else {
+          setStatus(errorMessage, 'error');
+        }
       } finally {
         googleBtn.classList.remove('loading');
       }
@@ -239,17 +379,27 @@ function updateUI(user: any) {
   }
 }
 
-function main() {
-  onAuthStateChanged(auth, (user) => updateUI(user));
-  onIdTokenChanged(auth, async (user) => persistUser(user));
-  updateUI(auth.currentUser);
+async function main() {
+  // Load user from storage on startup
+  currentUser = await loadUserFromStorage();
+  updateUI(currentUser);
 
-  // Refresh usage badge every 5 seconds when popup is open
+  // Refresh usage badge periodically when signed in
   setInterval(() => {
-    if (auth.currentUser) {
+    if (currentUser) {
       updateUsageBadge();
     }
   }, 5000);
+
+  // Listen for storage changes (e.g., auth state changes from other tabs)
+  chrome.storage.onChanged.addListener((changes: any, namespace: string) => {
+    if (namespace === 'local' && (changes.isAuthenticated || changes.idToken)) {
+      loadUserFromStorage().then((user) => {
+        currentUser = user;
+        updateUI(user);
+      });
+    }
+  });
 }
 
 if (document.readyState === 'loading') {
