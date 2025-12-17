@@ -575,7 +575,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
             }
 
-            // Store usage data from API response (per-user, to avoid leaking usage across multiple accounts in same Chrome profile)
+            // Store usage data from API response (ALWAYS per-user to avoid leaking usage across accounts)
             if ((response as any)?.data?.usage) {
                 const usage = (response as any).data.usage;
                 const today = new Date().toISOString().split('T')[0];
@@ -590,18 +590,12 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                             date: today // Store date for reset check
                         }
                     });
+                    log('Updated usage stats for user', { userId: userId.substring(0, 8) + '...', usage });
                 } else {
-                    // Backward compatible fallback (should be rare; popup migrates this into a per-user bucket on next open)
-                    chrome.storage.local.set({
-                        dailyUsage: {
-                            dailyUsed: usage.dailyUsed || 0,
-                            dailyLimit: usage.dailyLimit || 50,
-                            remaining: usage.remaining || 0,
-                            date: today
-                        }
-                    });
+                    // No userId available - this shouldn't happen if auth is working correctly
+                    // Log warning but do NOT write to global key to prevent cross-account pollution
+                    console.warn('[Boss Dial] Cannot store usage: userId not found in storage. Usage will be fetched fresh on next API call.');
                 }
-                log('Updated usage stats', usage);
             }
 
             return opts;
@@ -1820,11 +1814,9 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         console.log(`[Boss Dial][DBG ${debugId}] root click handler end (non-button element)`);
     });
 
-    // Trigger entrance animation
+    // Trigger entrance animation (let CSS handle opacity/scale so fade-in plays)
     requestAnimationFrame(() => {
         root.style.visibility = 'visible';
-        root.style.opacity = '1';
-        root.style.transform = 'scale(1)';
 
         // Animate the needle
         const needle = root.querySelector('.needle');
