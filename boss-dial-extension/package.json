@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "vite build && node scripts/build-popup.mjs",
-    "build:dev": "vite build && node scripts/build-popup.mjs",
+    "build:dev": "vite build && node scripts/build-popup.mjs dev",
+    "build:prod": "vite build && node scripts/build-popup.mjs prod",
     "watch": "vite build --watch",
-    "clean": "rm -rf dist"
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "devDependencies": {
     "@types/chrome": "^0.0.269",
