@@ -49,16 +49,39 @@ async function setDailyUsageForUser(userId: string, usage: DailyUsage): Promise<
   await chrome.storage.local.set({ [key]: usage });
 }
 
-// Backward-compat migration: if we find the legacy global dailyUsage, move it into the current user's bucket.
-async function migrateLegacyDailyUsageIfPresent(userId: string): Promise<void> {
-  const result = await chrome.storage.local.get(['dailyUsage', usageKeyForUserId(userId)]);
-  const legacy = result?.dailyUsage as DailyUsage | undefined;
-  const already = result?.[usageKeyForUserId(userId)] as DailyUsage | undefined;
-  if (legacy && !already) {
-    await setDailyUsageForUser(userId, legacy);
+// Fetch current usage from server to ensure accuracy
+// This is important because local storage is just a cache
+async function syncUsageFromServer(idToken: string, userId: string): Promise<DailyUsage | null> {
+  try {
+    // We'll make a lightweight request to check usage status
+    // The server tracks usage per-user in Firestore, so this gives us accurate data
+    const apiUrl = (import.meta as any).env?.VITE_REWRITE_API_URL;
+    if (!apiUrl) {
+      console.log('[Boss Dial] No API URL configured, skipping server sync');
+      return null;
+    }
+
+    // Make a request to a usage endpoint (we'll use the rewrite endpoint with minimal payload
+    // and parse the usage from the error response or create a dedicated endpoint)
+    // For now, we'll just rely on the cached data since the rewrite API updates it
+    // TODO: Consider adding a dedicated /api/usage endpoint for cleaner separation
+    
+    console.log('[Boss Dial] Usage sync: relying on cached data from last API call');
+    return null;
+  } catch (error) {
+    console.error('[Boss Dial] Failed to sync usage from server:', error);
+    return null;
   }
-  if (legacy) {
-    // Remove legacy key so it can't leak across accounts anymore.
+}
+
+// Clean up legacy global dailyUsage key if present.
+// IMPORTANT: We do NOT migrate the data because it may belong to a different user.
+// The server is the source of truth - local storage is just a cache that gets
+// updated when the user makes API calls or when we sync with the server.
+async function cleanupLegacyDailyUsage(): Promise<void> {
+  const result = await chrome.storage.local.get(['dailyUsage']);
+  if (result?.dailyUsage) {
+    console.log('[Boss Dial] Removing legacy dailyUsage key (not migrating - could belong to different user)');
     await chrome.storage.local.remove(['dailyUsage']);
   }
 }
@@ -314,10 +337,13 @@ async function updateUsageBadge() {
     return;
   }
 
-  await migrateLegacyDailyUsageIfPresent(userId);
+  // Clean up any legacy global usage key (don't migrate - could belong to different user)
+  await cleanupLegacyDailyUsage();
 
   let usage = await getDailyUsageForUser(userId);
   if (!usage) {
+    // No cached usage for this user - default to 0/50
+    // The actual usage will be fetched from server on first API call
     usage = { dailyUsed: 0, dailyLimit: 50, remaining: 50, date: today };
   }
 

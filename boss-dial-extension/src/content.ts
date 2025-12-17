@@ -41,6 +41,8 @@ let currentFabCleanup: (() => void) | null = null;
 let isAuthenticated = false;
 let fabClickInProgress = false; // Flag to prevent FAB removal during click
 let editorsDetectionActive = false; // Guard to avoid duplicate listener registration
+let cachedSelectionText = '';
+let cachedSelectionRange: Range | null = null;
 
 // Production logging - only logs errors and critical events
 const isDevelopment = (import.meta as any).env?.VITE_ENABLE_DEBUG_LOGS === 'true';
@@ -256,6 +258,7 @@ function injectFab(targetEl: HTMLElement) {
     const fab = document.createElement('button');
     fab.className = FAB_CLASS;
     fab.type = 'button';
+    fab.tabIndex = -1; // Keep focus on the editor so selections stay intact
     fab.setAttribute('aria-label', 'Rewrite with Boss Dial');
     fab.innerHTML = `
         <svg width="18" height="18" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -276,6 +279,31 @@ function injectFab(targetEl: HTMLElement) {
     });
 
     // Hover effects are now handled by CSS
+    // Prevent focus change so the selection is preserved in editors like Gmail
+    fab.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+    }, { passive: false, capture: true });
+
+    // Cache selection so we can read it even if focus briefly leaves the editor
+    const doc = targetEl.ownerDocument || document;
+    const captureSelection = () => {
+        if (targetEl instanceof HTMLTextAreaElement || targetEl instanceof HTMLInputElement) {
+            const start = targetEl.selectionStart || 0;
+            const end = targetEl.selectionEnd || 0;
+            cachedSelectionText = targetEl.value.slice(start, end);
+            cachedSelectionRange = null;
+            return;
+        }
+        const selection = doc.getSelection ? doc.getSelection() : window.getSelection();
+        if (selection && selection.rangeCount > 0) {
+            cachedSelectionRange = selection.getRangeAt(0).cloneRange();
+            cachedSelectionText = selection.toString();
+        }
+    };
+    doc.addEventListener('selectionchange', captureSelection, true);
+    targetEl.addEventListener('mouseup', captureSelection, true);
+    targetEl.addEventListener('keyup', captureSelection, true);
 
     const onClick = async (ev: MouseEvent) => {
         console.log('[Boss Dial] FAB onClick handler called!', ev);
@@ -294,6 +322,10 @@ function injectFab(targetEl: HTMLElement) {
 
         // Get selected text
         let selectedText = getSelectedText(targetEl);
+        if (!selectedText && cachedSelectionText) {
+            console.log('[Boss Dial] Using cached selection text fallback');
+            selectedText = cachedSelectionText;
+        }
         // Sensitive data logging removed for production
         log('Selected text length:', selectedText?.length);
 
@@ -423,6 +455,12 @@ function injectFab(targetEl: HTMLElement) {
         window.removeEventListener('scroll', reposition, true);
         fab.removeEventListener('click', onClick);
         fab.remove();
+        // Clear cached selection when tearing down
+        cachedSelectionText = '';
+        cachedSelectionRange = null;
+        doc.removeEventListener('selectionchange', captureSelection, true);
+        targetEl.removeEventListener('mouseup', captureSelection, true);
+        targetEl.removeEventListener('keyup', captureSelection, true);
     };
 }
 
@@ -442,14 +480,59 @@ function getSelectedText(element: HTMLElement) {
         return element.value.slice(start, end);
     }
 
-    const selection = window.getSelection();
+    // Use the selection from the element's own document (handles iframes/popouts)
+    const doc = element.ownerDocument || document;
+    const selection = doc.getSelection ? doc.getSelection() : window.getSelection();
     if (!selection || selection.rangeCount === 0) return '';
 
     const range = selection.getRangeAt(0);
-    if (element.contains(range.commonAncestorContainer)) {
+    const rangeAncestor = range.commonAncestorContainer;
+    
+    // Check if the element contains the selection (original behavior)
+    if (element.contains(rangeAncestor)) {
+        return range.toString();
+    }
+    
+    // Check if the selection is within a contenteditable ancestor of our element
+    // This handles cases like Gmail where the focused element might be a child div
+    // but the selection spans to a parent contenteditable container
+    const editableAncestor = element.closest('[contenteditable="true"]');
+    if (editableAncestor && editableAncestor.contains(rangeAncestor)) {
+        console.log('[Boss Dial] Selection found in contenteditable ancestor');
+        return range.toString();
+    }
+    
+    // Also check if the selection's ancestor contains our element
+    // This handles the case where the focused element is a child of the selection container
+    const rangeContainer = rangeAncestor.nodeType === Node.TEXT_NODE 
+        ? rangeAncestor.parentElement 
+        : rangeAncestor as HTMLElement;
+    if (rangeContainer && (rangeContainer.contains(element) || rangeContainer === element)) {
+        console.log('[Boss Dial] Selection container contains the focused element');
         return range.toString();
     }
 
+    // Final fallback: if there's a valid selection with text, and the focused element
+    // is somehow related (e.g., same contenteditable container), return the text
+    const selectedText = range.toString();
+    if (selectedText && selectedText.trim().length > 0) {
+        // Check if both are within the same editable context
+        const elementEditable = element.closest('[contenteditable="true"]') || element;
+        const selectionEditable = rangeContainer?.closest('[contenteditable="true"]');
+        if (selectionEditable && (selectionEditable === elementEditable || 
+            selectionEditable.contains(element) || 
+            elementEditable.contains(selectionEditable as Node))) {
+            console.log('[Boss Dial] Selection and element share editable context');
+            return selectedText;
+        }
+    }
+
+    console.log('[Boss Dial] getSelectedText: No matching selection found', {
+        elementTag: element.tagName,
+        elementEditable: element.isContentEditable,
+        rangeAncestorType: rangeAncestor.nodeType,
+        hasEditableAncestor: !!editableAncestor
+    });
     return '';
 }
 
@@ -575,7 +658,7 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
             }
 
-            // Store usage data from API response (per-user, to avoid leaking usage across multiple accounts in same Chrome profile)
+            // Store usage data from API response (ALWAYS per-user to avoid leaking usage across accounts)
             if ((response as any)?.data?.usage) {
                 const usage = (response as any).data.usage;
                 const today = new Date().toISOString().split('T')[0];
@@ -590,18 +673,12 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                             date: today // Store date for reset check
                         }
                     });
+                    log('Updated usage stats for user', { userId: userId.substring(0, 8) + '...', usage });
                 } else {
-                    // Backward compatible fallback (should be rare; popup migrates this into a per-user bucket on next open)
-                    chrome.storage.local.set({
-                        dailyUsage: {
-                            dailyUsed: usage.dailyUsed || 0,
-                            dailyLimit: usage.dailyLimit || 50,
-                            remaining: usage.remaining || 0,
-                            date: today
-                        }
-                    });
+                    // No userId available - this shouldn't happen if auth is working correctly
+                    // Log warning but do NOT write to global key to prevent cross-account pollution
+                    console.warn('[Boss Dial] Cannot store usage: userId not found in storage. Usage will be fetched fresh on next API call.');
                 }
-                log('Updated usage stats', usage);
             }
 
             return opts;
@@ -627,27 +704,24 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             return [s];
         };
 
-        // Collect up to two distinct options, retrying briefly if duplicates
+        // Collect up to two distinct options from a single API call to ensure
+        // only one request is charged per rewrite/mode change
         const unique: string[] = [];
         const seen = new Set<string>();
-        let attempts = 0;
-        while (unique.length < 2 && attempts < 3) {
-            const batch = await callApiOnce();
-            for (const raw of batch) {
-                // Handle potential combined responses
-                const parts = splitCombinedResponse(raw);
-                for (const part of parts) {
-                    const norm = normalize(part);
-                    if (!norm) continue;
-                    if (!seen.has(norm)) {
-                        seen.add(norm);
-                        unique.push(toDisplay(part));
-                    }
-                    if (unique.length >= 2) break;
+        const batch = await callApiOnce();
+        for (const raw of batch) {
+            // Handle potential combined responses
+            const parts = splitCombinedResponse(raw);
+            for (const part of parts) {
+                const norm = normalize(part);
+                if (!norm) continue;
+                if (!seen.has(norm)) {
+                    seen.add(norm);
+                    unique.push(toDisplay(part));
                 }
                 if (unique.length >= 2) break;
             }
-            attempts++;
+            if (unique.length >= 2) break;
         }
 
         // API response logging and error handling are performed within callApiOnce()
@@ -658,7 +732,10 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         if (unique.length > 0) {
             log('Got rewrite options count:', unique.length);
             log('Mode used for rewrite:', mode);
-            showNotification('Received suggestions from API successfully', 'success');
+            // Success toast is noisy in prod; keep it for dev diagnostics only
+            if (isDevelopment) {
+                showNotification('Received suggestions from API successfully', 'success');
+            }
             
             // Find existing popover in Shadow DOM
             const host = document.querySelector('.bossdial-popover-host');
@@ -1232,7 +1309,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         }
         
         .bossdial-popover {
-            animation: bd-fade-in 0.25s ease-out;
+            animation: bd-fade-in 0.25s ease-out forwards;
         }
         
         /* Ensure visibility and stacking */
@@ -1820,11 +1897,9 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         console.log(`[Boss Dial][DBG ${debugId}] root click handler end (non-button element)`);
     });
 
-    // Trigger entrance animation
+    // Trigger entrance animation (let CSS handle opacity/scale so fade-in plays)
     requestAnimationFrame(() => {
         root.style.visibility = 'visible';
-        root.style.opacity = '1';
-        root.style.transform = 'scale(1)';
 
         // Animate the needle
         const needle = root.querySelector('.needle');

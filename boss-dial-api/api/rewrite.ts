@@ -66,40 +66,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    // 📊 CHECK USAGE LIMITS
-    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-    const usageDocId = `${userId}_${today}`;
-
-    const db = getDb();
-    const usageRef = db.collection('usageDaily').doc(usageDocId);
-
-    let currentCount = 0;
-    const dailyLimit = 50;
-
-    try {
-      const usageDoc = await usageRef.get();
-      if (usageDoc.exists) {
-        currentCount = usageDoc.data()?.count || 0;
-      }
-
-      if (currentCount >= dailyLimit) {
-        json({
-          error: 'Daily usage limit reached',
-          code: 'QUOTA_EXCEEDED',
-          detail: `You've used ${currentCount}/${dailyLimit} rewrites today. Limit resets at midnight.`,
-          usage: {
-            dailyUsed: currentCount,
-            dailyLimit: dailyLimit,
-            remaining: 0
-          }
-        }, 429, res);
-        return;
-      }
-    } catch (error: any) {
-      console.error('[Usage] Error checking usage:', error.message);
-      // Continue anyway - don't block user due to DB issues
-    }
-
     // Parse request body
     let body: Body | null = null;
     try {
@@ -118,18 +84,26 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    // Generate response
-    const options = await generateWithOpenAI(input, mode);
+    // 📊 CHECK + RESERVE USAGE IN ONE TRANSACTION
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    const usageDocId = `${userId}_${today}`;
+    const db = getDb();
+    const usageRef = db.collection('usageDaily').doc(usageDocId);
+    const dailyLimit = 50;
 
-    // ✅ INCREMENT USAGE COUNT (atomic operation)
+    let reservedCount = 0;
+
     try {
-      const db = getDb();
-      const usageRef = db.collection('usageDaily').doc(usageDocId);
-
-      await db.runTransaction(async (transaction) => {
+      reservedCount = await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(usageRef);
-        const newCount = (doc.exists ? (doc.data()?.count || 0) : 0) + 1;
+        const current = doc.exists ? (doc.data()?.count || 0) : 0;
 
+        if (current >= dailyLimit) {
+          // Throw a sentinel error to surface quota exceeded outside the transaction
+          throw new Error('QUOTA_EXCEEDED');
+        }
+
+        const newCount = current + 1;
         if (doc.exists) {
           transaction.update(usageRef, {
             count: newCount,
@@ -144,22 +118,71 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             updatedAt: new Date().toISOString()
           });
         }
-      });
 
-      currentCount += 1; // Update local count for response
-      console.log(`[Usage] Incremented usage for ${userId}: ${currentCount}/${dailyLimit}`);
+        return newCount;
+      });
     } catch (error: any) {
-      console.error('[Usage] Error incrementing usage:', error.message);
-      // Continue - don't fail the request if usage tracking fails
+      if (error instanceof Error && error.message === 'QUOTA_EXCEEDED') {
+        const current = await usageRef.get().then((d) => (d.exists ? d.data()?.count || 0 : 0)).catch(() => dailyLimit);
+        json({
+          error: 'Daily usage limit reached',
+          code: 'QUOTA_EXCEEDED',
+          detail: `You've used ${current}/${dailyLimit} rewrites today. Limit resets at midnight.`,
+          usage: {
+            dailyUsed: current,
+            dailyLimit: dailyLimit,
+            remaining: 0
+          }
+        }, 429, res);
+        return;
+      }
+
+      console.error('[Usage] Error reserving usage slot:', error.message);
+      json({
+        error: 'Unable to process request',
+        code: 'USAGE_ERROR',
+        detail: 'Please try again in a moment'
+      }, 500, res);
+      return;
+    }
+
+    // Generate response
+    let options: [string, string];
+    try {
+      options = await generateWithOpenAI(input, mode);
+    } catch (error: any) {
+      // Best-effort rollback of the reserved slot so users aren't charged for failures
+      try {
+        await db.runTransaction(async (transaction) => {
+          const doc = await transaction.get(usageRef);
+          if (!doc.exists) return;
+          const current = doc.data()?.count || 0;
+          const newCount = Math.max(0, current - 1);
+          transaction.update(usageRef, {
+            count: newCount,
+            updatedAt: new Date().toISOString()
+          });
+        });
+      } catch (rollbackErr: any) {
+        console.error('[Usage] Rollback failed:', rollbackErr?.message);
+      }
+
+      console.error('[OpenAI] Error generating options:', error?.message || error);
+      json({
+        error: 'Generation failed',
+        code: 'GENERATION_ERROR',
+        detail: 'Please try again'
+      }, 500, res);
+      return;
     }
 
     // Return response with usage stats
     json({
       options,
       usage: {
-        dailyUsed: currentCount,
+        dailyUsed: reservedCount,
         dailyLimit: dailyLimit,
-        remaining: Math.max(0, dailyLimit - currentCount)
+        remaining: Math.max(0, dailyLimit - reservedCount)
       }
     }, 200, res);
 
@@ -188,7 +211,7 @@ async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[s
     body: JSON.stringify({
       model: 'gpt-4o-mini',
       temperature: 0.7, // Balanced for quality and diversity
-      n: 2,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
@@ -201,9 +224,22 @@ async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[s
   }
   const data = await res.json();
   const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
-  const a = (choices[0]?.message?.content || '').trim();
-  const b = (choices[1]?.message?.content || a).trim();
-  return [a, b];
+  const content = (choices[0]?.message?.content || '').trim();
+
+  let parsed: any = {};
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    throw new Error('OpenAI response was not valid JSON');
+  }
+
+  const options = Array.isArray(parsed?.options) ? parsed.options.map((o: any) => String(o).trim()).filter(Boolean) : [];
+  if (!options.length) {
+    throw new Error('OpenAI did not return any options');
+  }
+  // Ensure we always return two strings (duplicate if only one provided)
+  const [first, second] = [options[0], options[1] || options[0]];
+  return [first, second] as [string, string];
 }
 
 function buildSystemPrompt(mode: Body['mode']): string {
@@ -314,7 +350,11 @@ ${examples[mode].join('\n\n')}
 Now rewrite this message:
 """${input}"""
 
-Return ONLY the rewritten message text - nothing else. DO NOT add sentences or expand beyond the original scope.`;
+Return the result ONLY as a JSON object exactly in this shape:
+{"options":["rewrite_option_1","rewrite_option_2"]}
+- Provide two concise, distinct rewrites in the array
+- Do not include any other keys or text outside this JSON object
+- Do NOT add sentences or expand beyond the original scope.`;
 }
 
 function label(mode: Body['mode']): string {
