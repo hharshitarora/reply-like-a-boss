@@ -735,7 +735,10 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
         if (unique.length > 0) {
             log('Got rewrite options count:', unique.length);
             log('Mode used for rewrite:', mode);
-            showNotification('Received suggestions from API successfully', 'success');
+            // Success toast is noisy in prod; keep it for dev diagnostics only
+            if (isDevelopment) {
+                showNotification('Received suggestions from API successfully', 'success');
+            }
             
             // Find existing popover in Shadow DOM
             const host = document.querySelector('.bossdial-popover-host');
