@@ -57,7 +57,7 @@
         "https://twitter.com/*",
         "https://x.com/*"
       ],
-      "js": ["content.js"],
+      "js": ["boss-content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
     }

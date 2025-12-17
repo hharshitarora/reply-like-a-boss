@@ -559,72 +559,6 @@
   border-radius: var(--bd-radius-md);
 }
 
-/* Enhanced Buttons */
-.btn {
-  background: linear-gradient(135deg, var(--bd-neutral-900) 0%, var(--bd-neutral-800) 100%);
-  color: #FFFFFF;
-  border: none;
-  border-radius: var(--bd-radius-md);
-  padding: var(--bd-space-2) var(--bd-space-3);
-  cursor: pointer;
-  font-weight: var(--bd-font-weight-semibold);
-  font-size: var(--bd-font-size-sm);
-  transition: all var(--bd-transition-normal);
-  position: relative;
-  overflow: hidden;
-  box-shadow: var(--bd-shadow-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--bd-space-1);
-}
-
-.btn::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
-  transition: left 0.5s ease;
-}
-
-.btn:hover::before {
-  left: 100%;
-}
-
-.btn:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--bd-shadow-md);
-}
-
-.btn:active {
-  transform: translateY(0);
-  transition: all var(--bd-transition-fast);
-}
-
-.btn:focus { 
-  outline: 2px solid var(--bd-indigo-500); 
-  outline-offset: 2px; 
-}
-
-.btn.secondary { 
-  background: linear-gradient(135deg, var(--bd-neutral-600) 0%, var(--bd-neutral-700) 100%);
-}
-
-.btn:disabled { 
-  opacity: 0.5; 
-  cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
-}
-
-.btn:disabled:hover {
-  transform: none;
-  box-shadow: var(--bd-shadow-sm);
-}
-
 /* Enhanced Dark Mode */
 @media (prefers-color-scheme: dark) {
   .bossdial-popover {
@@ -656,15 +590,6 @@
   
   .bd-chip.selected { 
     box-shadow: 0 0 0 3px rgba(99,102,241,0.4), var(--bd-shadow-md); 
-  }
-  
-  .btn { 
-    background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
-    color: #F9FAFB;
-  }
-  
-  .btn.secondary { 
-    background: linear-gradient(135deg, #374151 0%, #1F2937 100%);
   }
   
   .bd-card {
@@ -701,10 +626,6 @@
   .bd-card-actions {
     flex-direction: column;
   }
-  
-  .btn {
-    width: 100%;
-  }
 }
 
 @media (max-height: 600px) {
@@ -729,10 +650,6 @@
   .bd-chip {
     border: 2px solid var(--bd-neutral-900);
   }
-  
-  .btn {
-    border: 2px solid var(--bd-neutral-900);
-  }
 }
 
 /* Reduced motion support */
@@ -740,14 +657,12 @@
   .bossdial-popover,
   .bd-card,
   .bd-chip,
-  .btn,
   .bossdial-fab {
     animation: none;
     transition: none;
   }
   
   .bd-chip:hover,
-  .btn:hover,
   .bossdial-fab:hover {
     transform: none;
   }

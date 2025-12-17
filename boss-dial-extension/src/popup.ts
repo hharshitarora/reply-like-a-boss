@@ -2,8 +2,6 @@
 // Single path: Chrome Identity OAuth -> Firebase REST API -> persist token
 // This eliminates all remote code references required for Manifest V3 compliance
 
-declare const chrome: any;
-
 // Firebase configuration from environment variables
 const FIREBASE_API_KEY = (import.meta as any).env?.VITE_FIREBASE_API_KEY || '';
 const FIREBASE_PROJECT_ID = (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID || '';
@@ -28,6 +26,42 @@ interface UserData {
 let currentUser: UserData | null = null;
 
 function $(id: string) { return document.getElementById(id); }
+
+type DailyUsage = { dailyUsed: number; dailyLimit: number; remaining: number; date: string };
+
+function usageKeyForUserId(userId: string) {
+  return `dailyUsage_${userId}`;
+}
+
+async function getUserIdFromStorage(): Promise<string | null> {
+  const result = await chrome.storage.local.get(['userId']);
+  return result?.userId || null;
+}
+
+async function getDailyUsageForUser(userId: string): Promise<DailyUsage | null> {
+  const key = usageKeyForUserId(userId);
+  const result = await chrome.storage.local.get([key]);
+  return (result && result[key]) ? (result[key] as DailyUsage) : null;
+}
+
+async function setDailyUsageForUser(userId: string, usage: DailyUsage): Promise<void> {
+  const key = usageKeyForUserId(userId);
+  await chrome.storage.local.set({ [key]: usage });
+}
+
+// Backward-compat migration: if we find the legacy global dailyUsage, move it into the current user's bucket.
+async function migrateLegacyDailyUsageIfPresent(userId: string): Promise<void> {
+  const result = await chrome.storage.local.get(['dailyUsage', usageKeyForUserId(userId)]);
+  const legacy = result?.dailyUsage as DailyUsage | undefined;
+  const already = result?.[usageKeyForUserId(userId)] as DailyUsage | undefined;
+  if (legacy && !already) {
+    await setDailyUsageForUser(userId, legacy);
+  }
+  if (legacy) {
+    // Remove legacy key so it can't leak across accounts anymore.
+    await chrome.storage.local.remove(['dailyUsage']);
+  }
+}
 
 function setStatus(msg: string, kind: 'info' | 'success' | 'error' = 'info') {
   const el = $('status');
@@ -99,7 +133,7 @@ async function refreshIdToken(refreshToken: string): Promise<{ idToken: string; 
 // Chrome Identity OAuth login
 async function chromeIdentityLogin(): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
-    chrome.identity.getAuthToken({ interactive: true }, (token: string) => {
+    chrome.identity.getAuthToken({ interactive: true }, (token?: string) => {
       if (chrome.runtime.lastError) {
         return reject(new Error(chrome.runtime.lastError.message));
       }
@@ -261,39 +295,52 @@ async function signOut(): Promise<void> {
   await persistUser(null);
 }
 
-function updateUsageBadge() {
-  chrome.storage.local.get(['dailyUsage'], (result: any) => {
-    const usageNumber = $('usageNumber') as HTMLElement | null;
-    const usageProgress = $('usageProgress') as HTMLElement | null;
-    const usageFooter = $('usageFooter') as HTMLElement | null;
+async function updateUsageBadge() {
+  const usageNumber = $('usageNumber') as HTMLElement | null;
+  const usageProgress = $('usageProgress') as HTMLElement | null;
+  const usageFooter = $('usageFooter') as HTMLElement | null;
+  if (!usageNumber || !usageProgress || !usageFooter) return;
 
-    if (!usageNumber || !usageProgress || !usageFooter) return;
+  const userId = (currentUser?.uid) || await getUserIdFromStorage();
+  const today = new Date().toISOString().split('T')[0];
 
-    const today = new Date().toISOString().split('T')[0];
-    let usage = result.dailyUsage || { dailyUsed: 0, dailyLimit: 50, remaining: 50, date: today };
-
-    // Check if usage data is from a previous day
-    if (usage.date !== today) {
-      usage = { dailyUsed: 0, dailyLimit: usage.dailyLimit || 50, remaining: usage.dailyLimit || 50, date: today };
-      chrome.storage.local.set({ dailyUsage: usage });
-    }
-
-    const percentage = Math.min(100, (usage.dailyUsed / usage.dailyLimit) * 100);
-
+  if (!userId) {
+    // Not signed in / no userId available yet
+    const usage: DailyUsage = { dailyUsed: 0, dailyLimit: 50, remaining: 50, date: today };
     usageNumber.textContent = String(usage.dailyUsed);
-    usageProgress.style.width = `${percentage}%`;
+    usageProgress.style.width = `0%`;
+    usageFooter.textContent = `✨ ${usage.remaining} rewrites remaining today`;
+    usageFooter.style.color = '#059669';
+    return;
+  }
 
-    if (usage.dailyUsed >= usage.dailyLimit) {
-      usageFooter.textContent = '🚫 Daily limit reached';
-      usageFooter.style.color = '#DC2626';
-    } else if (usage.dailyUsed >= usage.dailyLimit * 0.8) {
-      usageFooter.textContent = `⚠️ ${usage.remaining} rewrites remaining today`;
-      usageFooter.style.color = '#F59E0B';
-    } else {
-      usageFooter.textContent = `✨ ${usage.remaining} rewrites remaining today`;
-      usageFooter.style.color = '#059669';
-    }
-  });
+  await migrateLegacyDailyUsageIfPresent(userId);
+
+  let usage = await getDailyUsageForUser(userId);
+  if (!usage) {
+    usage = { dailyUsed: 0, dailyLimit: 50, remaining: 50, date: today };
+  }
+
+  // Check if usage data is from a previous day
+  if (usage.date !== today) {
+    usage = { dailyUsed: 0, dailyLimit: usage.dailyLimit || 50, remaining: usage.dailyLimit || 50, date: today };
+    await setDailyUsageForUser(userId, usage);
+  }
+
+  const percentage = Math.min(100, (usage.dailyUsed / usage.dailyLimit) * 100);
+  usageNumber.textContent = String(usage.dailyUsed);
+  usageProgress.style.width = `${percentage}%`;
+
+  if (usage.dailyUsed >= usage.dailyLimit) {
+    usageFooter.textContent = '🚫 Daily limit reached';
+    usageFooter.style.color = '#DC2626';
+  } else if (usage.dailyUsed >= usage.dailyLimit * 0.8) {
+    usageFooter.textContent = `⚠️ ${usage.remaining} rewrites remaining today`;
+    usageFooter.style.color = '#F59E0B';
+  } else {
+    usageFooter.textContent = `✨ ${usage.remaining} rewrites remaining today`;
+    usageFooter.style.color = '#059669';
+  }
 }
 
 function updateUI(user: UserData | null) {
@@ -393,7 +440,7 @@ async function main() {
 
   // Listen for storage changes (e.g., auth state changes from other tabs)
   chrome.storage.onChanged.addListener((changes: any, namespace: string) => {
-    if (namespace === 'local' && (changes.isAuthenticated || changes.idToken)) {
+    if (namespace === 'local' && (changes.isAuthenticated || changes.idToken || changes.userId)) {
       loadUserFromStorage().then((user) => {
         currentUser = user;
         updateUI(user);

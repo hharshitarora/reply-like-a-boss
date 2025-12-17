@@ -229,8 +229,8 @@ function detectEditors() {
             console.log('[Boss Dial] FAB click in progress, keeping FAB active');
             return;
         }
-        // If our rewrite popover is open, keep the FAB so user can continue interacting
-        if (document.querySelector('.bossdial-popover')) {
+        // If our rewrite popover is open (check for Shadow DOM host), keep the FAB so user can continue interacting
+        if (document.querySelector('.bossdial-popover-host')) {
             console.log('[Boss Dial] Popover open during blur; preserving FAB');
             return;
         }
@@ -529,8 +529,8 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
     // No offline fallback: always talk to the API. Any failure will surface as an error.
 
     try {
-        // Get auth data
-        const result = await chrome.storage.local.get(['idToken', 'userEmail']);
+        // Get auth data (+ userId for per-user usage tracking)
+        const result = await chrome.storage.local.get(['idToken', 'userEmail', 'userId']);
         console.log('[Boss Dial] Got auth data for API call');
 
         console.log('[Boss Dial] Making API request via background script...');
@@ -575,17 +575,32 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 console.warn('[Boss Dial] API returned empty options. Response:', (response as any)?.data);
             }
 
-            // Store usage data from API response
+            // Store usage data from API response (per-user, to avoid leaking usage across multiple accounts in same Chrome profile)
             if ((response as any)?.data?.usage) {
                 const usage = (response as any).data.usage;
-                chrome.storage.local.set({
-                    dailyUsage: {
-                        dailyUsed: usage.dailyUsed || 0,
-                        dailyLimit: usage.dailyLimit || 50,
-                        remaining: usage.remaining || 0,
-                        date: new Date().toISOString().split('T')[0] // Store date for reset check
-                    }
-                });
+                const today = new Date().toISOString().split('T')[0];
+                const userId = result.userId;
+                if (userId) {
+                    const key = `dailyUsage_${userId}`;
+                    chrome.storage.local.set({
+                        [key]: {
+                            dailyUsed: usage.dailyUsed || 0,
+                            dailyLimit: usage.dailyLimit || 50,
+                            remaining: usage.remaining || 0,
+                            date: today // Store date for reset check
+                        }
+                    });
+                } else {
+                    // Backward compatible fallback (should be rare; popup migrates this into a per-user bucket on next open)
+                    chrome.storage.local.set({
+                        dailyUsage: {
+                            dailyUsed: usage.dailyUsed || 0,
+                            dailyLimit: usage.dailyLimit || 50,
+                            remaining: usage.remaining || 0,
+                            date: today
+                        }
+                    });
+                }
                 log('Updated usage stats', usage);
             }
 
@@ -644,8 +659,11 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             log('Got rewrite options count:', unique.length);
             log('Mode used for rewrite:', mode);
             showNotification('Received suggestions from API successfully', 'success');
-            // Always update in place if popover exists
-            const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
+            
+            // Find existing popover in Shadow DOM
+            const host = document.querySelector('.bossdial-popover-host');
+            const existing = host?.shadowRoot?.querySelector('.bossdial-popover') as HTMLElement | null;
+            
             if (existing) {
                 // Update existing popover in place - NEVER recreate
                 const texts = Array.from(existing.querySelectorAll('.bd-card-text')) as HTMLElement[];
@@ -699,8 +717,9 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
                 responseStatusText: 'n/a'
             });
 
-            // Clear loading state when no options returned
-            const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
+            // Clear loading state when no options returned - find in Shadow DOM
+            const host = document.querySelector('.bossdial-popover-host');
+            const existing = host?.shadowRoot?.querySelector('.bossdial-popover') as HTMLElement | null;
             if (existing) {
                 const texts = Array.from(existing.querySelectorAll('.bd-card-text')) as HTMLElement[];
                 const loaders = Array.from(existing.querySelectorAll('.bd-card-loader')) as HTMLElement[];
@@ -721,8 +740,9 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             name: err.name
         });
 
-        // Clear loading state on error
-        const existing = document.querySelector('.bossdial-popover') as HTMLElement | null;
+        // Clear loading state on error - find in Shadow DOM
+        const host = document.querySelector('.bossdial-popover-host');
+        const existing = host?.shadowRoot?.querySelector('.bossdial-popover') as HTMLElement | null;
         if (existing) {
             const texts = Array.from(existing.querySelectorAll('.bd-card-text')) as HTMLElement[];
             const loaders = Array.from(existing.querySelectorAll('.bd-card-loader')) as HTMLElement[];
@@ -824,10 +844,10 @@ function calculateOptimalPosition(targetEl: HTMLElement, overlayWidth = 400, ove
     return pos;
 }
 
-// Show rewrite options with beautiful dial UI
+// Show rewrite options with beautiful dial UI using Shadow DOM for style isolation
 function showRewriteOptions(options: string[], targetEl: HTMLElement, originalText = '') {
     // Safety check: ensure no multiple popovers exist
-    const existingPopovers = document.querySelectorAll('.bossdial-popover');
+    const existingPopovers = document.querySelectorAll('.bossdial-popover-host');
     if (existingPopovers.length > 0) {
         console.log('[Boss Dial] Removing existing popovers before creating new one. Count:', existingPopovers.length);
         forceRemoveAllPopovers();
@@ -852,117 +872,514 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         }
     }
 
-    // Add CSS for mode visuals and button styling
+    // Create host element for Shadow DOM
+    const host = document.createElement('div');
+    host.className = 'bossdial-popover-host';
+    host.style.cssText = 'position: fixed; z-index: 2147483647; pointer-events: none;';
+    
+    // Create Shadow DOM for complete style isolation from host page (Gmail, etc.)
+    const shadow = host.attachShadow({ mode: 'open' });
+    
+    // Inject complete styles into Shadow DOM
     const styleEl = document.createElement('style');
     styleEl.textContent = `
-        /* Enable pointer events for interactive elements */
-        .bossdial-popover * {
-            pointer-events: auto;
+        /* Reset all inherited styles - IMPORTANT for isolation from Gmail/Outlook etc */
+        *, *::before, *::after {
+            box-sizing: border-box !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+            line-height: 1.4 !important;
+            letter-spacing: normal !important;
+            text-transform: none !important;
+            font-style: normal !important;
+            text-decoration: none !important;
         }
         
-        .bd-chip.ns.selected {
-            background-color: #F97316 !important; /* Orange background for No-Nonsense when selected */
+        /* Brand colors as CSS variables */
+        :host {
+            --bd-indigo-600: #4F46E5;
+            --bd-indigo-500: #6366F1;
+            --bd-indigo-700: #4338CA;
+            --bd-teal-500: #14B8A6;
+            --bd-teal-600: #0D9488;
+            --bd-orange-500: #F97316;
+            --bd-orange-600: #EA580C;
+            --bd-neutral-900: #111827;
+            --bd-neutral-800: #1F2937;
+            --bd-neutral-700: #374151;
+            --bd-neutral-600: #4B5563;
+            --bd-neutral-500: #6B7280;
+            --bd-neutral-300: #D1D5DB;
+            --bd-neutral-200: #E5E7EB;
+            --bd-neutral-100: #F3F4F6;
+            --bd-neutral-50: #F9FAFB;
+            color-scheme: light;
+            display: block;
+        }
+        
+        .bossdial-popover {
+            position: relative;
+            width: 360px;
+            min-width: 340px;
+            max-width: calc(100vw - 32px);
+            background: #FFFFFF !important;
+            border: 1px solid #E5E7EB !important;
+            border-radius: 16px !important;
+            box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25), 0 12px 24px rgba(0,0,0,0.15) !important;
+            padding: 20px !important;
+            pointer-events: auto;
+            color: #111827 !important;
+            font-size: 14px !important;
+        }
+        
+        /* Header */
+        .bd-header {
+            display: flex !important;
+            align-items: center !important;
+            gap: 10px !important;
+            margin-bottom: 16px !important;
+            padding-bottom: 12px !important;
+            border-bottom: 1px solid #E5E7EB !important;
+        }
+        
+        .bd-title {
+            font-weight: 800 !important;
+            font-size: 20px !important;
+            background: linear-gradient(135deg, #4F46E5 0%, #4338CA 100%) !important;
+            -webkit-background-clip: text !important;
+            background-clip: text !important;
+            color: transparent !important;
+            letter-spacing: -0.02em !important;
+        }
+        
+        .bd-badge {
+            margin-left: auto !important;
+            font-size: 10px !important;
+            color: #6B7280 !important;
+            background: #F3F4F6 !important;
+            padding: 4px 10px !important;
+            border-radius: 999px !important;
+            font-weight: 600 !important;
+            text-transform: uppercase !important;
+            letter-spacing: 0.08em !important;
+        }
+        
+        /* Mode Controls */
+        .bd-controls {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            gap: 12px !important;
+            margin-bottom: 20px !important;
+            flex-wrap: wrap !important;
+            padding: 0 !important;
+        }
+        
+        .bd-modes {
+            display: flex !important;
+            gap: 8px !important;
+            flex-wrap: wrap !important;
+            flex: 1 !important;
+        }
+        
+        .bd-chip {
+            border: none !important;
+            border-radius: 999px !important;
+            height: 36px !important;
+            min-height: 36px !important;
+            padding: 0 16px !important;
+            cursor: pointer !important;
+            font-weight: 600 !important;
+            font-size: 13px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            white-space: nowrap !important;
+            transition: all 0.2s ease !important;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
+            text-shadow: 0 1px 1px rgba(0,0,0,0.1) !important;
+        }
+        
+        .bd-chip:hover {
+            transform: translateY(-2px) !important;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.2) !important;
+        }
+        
+        .bd-chip:active {
+            transform: translateY(0) !important;
+        }
+        
+        .bd-chip.pf {
+            background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%) !important;
             color: white !important;
         }
         
-        /* Subtle pulse/glow for No‑Nonsense mode (no emojis) */
+        .bd-chip.cf {
+            background: linear-gradient(135deg, #4F46E5 0%, #4338CA 100%) !important;
+            color: white !important;
+        }
+        
+        .bd-chip.ns {
+            background: linear-gradient(135deg, #F97316 0%, #EA580C 100%) !important;
+            color: white !important;
+        }
+        
+        .bd-chip.selected {
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.5), 0 6px 12px rgba(0,0,0,0.2) !important;
+            transform: scale(1.08) !important;
+        }
+        
+        .bd-chip:focus {
+            outline: 2px solid #6366F1 !important;
+            outline-offset: 2px !important;
+        }
+        
+        /* Gauge */
+        .bd-gauge {
+            min-width: 100px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        
+        .bd-gauge svg {
+            display: block;
+            overflow: visible;
+        }
+        
+        .bd-gauge .needle {
+            transform-origin: 50px 50px;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .bd-gauge .tick {
+            stroke: #D1D5DB;
+            stroke-width: 3;
+            stroke-linecap: round;
+        }
+        
+        .bd-gauge .cap {
+            fill: #111827;
+        }
+        
+        /* No-Nonsense mode effects */
+        .bd-gauge.nn-active .color-arc {
+            animation: nn-glow 1.4s ease-in-out infinite;
+        }
+        
         @keyframes nn-glow {
             0%   { filter: drop-shadow(0 0 4px rgba(255, 87, 0, 0.55)); }
             50%  { filter: drop-shadow(0 0 10px rgba(255, 87, 0, 0.9)); }
             100% { filter: drop-shadow(0 0 4px rgba(255, 87, 0, 0.55)); }
         }
-        .bd-gauge { position: relative; }
-        .bd-gauge.nn-active .color-arc {
-            animation: nn-glow 1.4s ease-in-out infinite, nn-micro 0.09s steps(2, end) infinite;
-        }
-        .bd-gauge .needle { transition: transform 0.3s ease; }
-        /* Heat overlay behind the arc */
+        
         .bd-gauge .nn-heat {
             position: absolute;
             left: 0;
             top: -10px;
-            width: 140px; /* match SVG width */
-            height: 90px; /* slightly taller for glow */
+            width: 100px;
+            height: 70px;
             pointer-events: none;
             background: radial-gradient(ellipse at 50% 90%, rgba(255,140,0,0.35) 0%, rgba(255,80,0,0.18) 35%, rgba(255,80,0,0) 75%);
-            filter: blur(14px) saturate(1.15);
+            filter: blur(14px);
             opacity: 0.85;
             animation: heat-flicker 1.1s ease-in-out infinite;
         }
+        
         @keyframes heat-flicker {
             0% { transform: translateY(0px) scale(1); opacity: 0.75; }
             50% { transform: translateY(-1px) scale(1.02); opacity: 0.92; }
             100% { transform: translateY(0px) scale(1); opacity: 0.8; }
         }
-        @keyframes nn-micro {
-            0% { opacity: 0.96; }
-            100% { opacity: 1; }
+        
+        /* Option Cards */
+        .bd-options {
+            display: grid !important;
+            gap: 14px !important;
+            margin-bottom: 16px !important;
+        }
+        
+        .bd-card {
+            border: 1px solid #E5E7EB !important;
+            border-radius: 12px !important;
+            padding: 16px !important;
+            background: #FFFFFF !important;
+            transition: all 0.2s ease !important;
+            position: relative !important;
+        }
+        
+        .bd-card:hover {
+            transform: translateY(-2px) !important;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.12) !important;
+            border-color: #A5B4FC !important;
+        }
+        
+        .bd-card-content {
+            position: relative !important;
+            min-height: 50px !important;
+        }
+        
+        .bd-card-text {
+            color: #374151 !important;
+            font-size: 15px !important;
+            line-height: 1.6 !important;
+            margin-bottom: 14px !important;
+        }
+        
+        .bd-card-loader {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.9);
+            z-index: 1;
+        }
+        
+        .bd-spinner {
+            width: 24px;
+            height: 24px;
+            border: 3px solid #E5E7EB;
+            border-top-color: #4F46E5;
+            border-radius: 50%;
+            animation: bd-spin 0.8s linear infinite;
+        }
+        
+        @keyframes bd-spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .bd-card-actions {
+            display: flex !important;
+            gap: 10px !important;
+        }
+        
+        /* Buttons */
+        .btn {
+            background: linear-gradient(135deg, #111827 0%, #1F2937 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 8px !important;
+            padding: 10px 16px !important;
+            cursor: pointer !important;
+            font-weight: 600 !important;
+            font-size: 13px !important;
+            transition: all 0.2s ease !important;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.15) !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 6px !important;
+            min-height: 38px !important;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px) !important;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.2) !important;
+            background: linear-gradient(135deg, #1F2937 0%, #374151 100%) !important;
+        }
+        
+        .btn:active {
+            transform: translateY(0) !important;
+        }
+        
+        .btn:focus {
+            outline: 2px solid #6366F1 !important;
+            outline-offset: 2px !important;
+        }
+        
+        .btn.secondary {
+            background: linear-gradient(135deg, #6B7280 0%, #4B5563 100%) !important;
+        }
+        
+        .btn.secondary:hover {
+            background: linear-gradient(135deg, #9CA3AF 0%, #6B7280 100%) !important;
+        }
+        
+        .btn:disabled {
+            opacity: 0.5 !important;
+            cursor: not-allowed !important;
+            transform: none !important;
+        }
+        
+        /* Footer actions */
+        .bd-footer {
+            display: flex !important;
+            gap: 12px !important;
+            justify-content: center !important;
+            margin-top: 20px !important;
+            padding-top: 16px !important;
+            border-top: 1px solid #E5E7EB !important;
+        }
+        
+        .bd-footer .btn {
+            font-size: 13px !important;
+            padding: 10px 20px !important;
+            flex: 1 !important;
+            max-width: 150px !important;
+        }
+        
+        /* Animation */
+        @keyframes bd-fade-in {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        
+        .bossdial-popover {
+            animation: bd-fade-in 0.25s ease-out;
+        }
+        
+        /* Ensure visibility and stacking */
+        :host {
+            isolation: isolate !important;
         }
     `;
-    document.head.appendChild(styleEl);
+    shadow.appendChild(styleEl);
 
-    // Create beautiful popover with dial
+    // Create the popover content inside Shadow DOM
     const root = document.createElement('div');
     root.className = 'bossdial-popover';
-    // ARIA semantics
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', 'Boss Dial – rewrite suggestions');
 
-    // Calculate approximate content height - increased for always-visible modes
-    const estimatedHeight = 380; // Increased from 300 to account for mode buttons
-    const maxWidth = 320;
-
-    Object.assign(root.style, {
-        position: 'fixed',
-        maxWidth: `${Math.max(260, Math.min(320, window.innerWidth - 16))}px`,
-        width: 'calc(min(320px, 100vw - 16px))',
-        background: '#FFFFFF',
-        border: '1px solid #E5E7EB',
-        borderRadius: '12px',
-        boxShadow: '0 12px 28px rgba(0,0,0,0.14)',
-        padding: '12px',
-        zIndex: '2147483647',
-        opacity: '0',
-        transform: 'scale(0.95)',
-        transition: 'opacity 0.2s ease, transform 0.2s ease', // Only animate opacity and scale, not position
-        visibility: 'hidden',
-        pointerEvents: 'none' // Allow clicks to pass through non-interactive areas
-    });
-
-    // Positioning: compute using actual rendered size and keep updated
+    // Positioning: compute smart viewport-aware position
     const posCleanupFns: Array<() => void> = [];
-    let isUpdatingContent = false; // Flag to prevent repositioning during content updates
-
+    let isUpdatingContent = false;
+    
+    // Fixed popover dimensions for reliable positioning
+    const POPOVER_WIDTH = 360;
+    const POPOVER_MIN_HEIGHT = 420;
+    const VIEWPORT_MARGIN = 16;
+    const GAP_FROM_TARGET = 12;
+    
     const recalcPosition = () => {
-        // Don't reposition while updating content to prevent bouncing
         if (isUpdatingContent) return;
 
         const rect = targetEl.getBoundingClientRect();
-        const scrollX = window.scrollX;
-        const scrollY = window.scrollY;
-        const margin = 10;
-        const safeGap = 16; // ensure clear separation from textbox (accounts for shadow)
-        const rootRect = root.getBoundingClientRect();
-        let left = rect.right + scrollX - rootRect.width;
-        // Align to right edge; clamp to viewport
-        left = Math.max(scrollX + margin, Math.min(scrollX + window.innerWidth - rootRect.width - margin, left));
-        // Always place fully above the textbox, even if it goes near/above the viewport top
-        const top = rect.top + scrollY - rootRect.height - safeGap;
-        root.style.left = `${left}px`;
-        root.style.top = `${top}px`;
-        console.log('[Boss Dial] Popover positioned (above-right):', { top, left, rootW: rootRect.width, rootH: rootRect.height });
+        const viewportWidth = window.innerWidth;
+        const viewportHeight = window.innerHeight;
+        
+        // Get actual dimensions of the popover (use minimum if not yet rendered)
+        const popoverRect = root.getBoundingClientRect();
+        const popoverWidth = Math.max(popoverRect.width, POPOVER_WIDTH);
+        const popoverHeight = Math.max(popoverRect.height, POPOVER_MIN_HEIGHT);
+
+        let left: number;
+        let top: number;
+        let placement = 'unknown';
+        
+        // Calculate available space in each direction
+        const spaceLeft = rect.left;
+        const spaceRight = viewportWidth - rect.right;
+        const spaceAbove = rect.top;
+        const spaceBelow = viewportHeight - rect.bottom;
+        const neededWidth = popoverWidth + VIEWPORT_MARGIN + GAP_FROM_TARGET;
+        const neededHeight = popoverHeight + VIEWPORT_MARGIN + GAP_FROM_TARGET;
+
+        // STRATEGY 1: Try to position to the LEFT of the textbox (preferred - doesn't cover text)
+        if (spaceLeft >= neededWidth) {
+            left = rect.left - popoverWidth - GAP_FROM_TARGET;
+            // Vertically align with top of textbox, but ensure visible
+            top = Math.max(VIEWPORT_MARGIN, Math.min(rect.top, viewportHeight - popoverHeight - VIEWPORT_MARGIN));
+            placement = 'left';
+        }
+        // STRATEGY 2: Try to position to the RIGHT of the textbox
+        else if (spaceRight >= neededWidth) {
+            left = rect.right + GAP_FROM_TARGET;
+            top = Math.max(VIEWPORT_MARGIN, Math.min(rect.top, viewportHeight - popoverHeight - VIEWPORT_MARGIN));
+            placement = 'right';
+        }
+        // STRATEGY 3: Try to position ABOVE the textbox (centered horizontally)
+        else if (spaceAbove >= neededHeight) {
+            // Center horizontally relative to textbox, but keep in viewport
+            left = rect.left + (rect.width / 2) - (popoverWidth / 2);
+            left = Math.max(VIEWPORT_MARGIN, Math.min(left, viewportWidth - popoverWidth - VIEWPORT_MARGIN));
+            top = rect.top - popoverHeight - GAP_FROM_TARGET;
+            placement = 'above';
+        }
+        // STRATEGY 4: Try to position BELOW the textbox
+        else if (spaceBelow >= neededHeight) {
+            left = rect.left + (rect.width / 2) - (popoverWidth / 2);
+            left = Math.max(VIEWPORT_MARGIN, Math.min(left, viewportWidth - popoverWidth - VIEWPORT_MARGIN));
+            top = rect.bottom + GAP_FROM_TARGET;
+            placement = 'below';
+        }
+        // STRATEGY 5: Fallback - CENTER of viewport (always visible and accessible)
+        else {
+            // Center in viewport
+            left = (viewportWidth - popoverWidth) / 2;
+            top = (viewportHeight - popoverHeight) / 2;
+            placement = 'center-fallback';
+        }
+
+        // FINAL SAFETY CHECK: Ensure popover is always within viewport
+        left = Math.max(VIEWPORT_MARGIN, Math.min(left, viewportWidth - popoverWidth - VIEWPORT_MARGIN));
+        top = Math.max(VIEWPORT_MARGIN, Math.min(top, viewportHeight - popoverHeight - VIEWPORT_MARGIN));
+
+        // If still can't fit, allow scrolling within popover and use max available space
+        if (popoverHeight > viewportHeight - (VIEWPORT_MARGIN * 2)) {
+            top = VIEWPORT_MARGIN;
+            root.style.maxHeight = `${viewportHeight - (VIEWPORT_MARGIN * 2)}px`;
+            root.style.overflowY = 'auto';
+        } else {
+            root.style.maxHeight = '';
+            root.style.overflowY = '';
+        }
+
+        // Apply position to host element (fixed positioning)
+        host.style.left = `${Math.round(left)}px`;
+        host.style.top = `${Math.round(top)}px`;
+        
+        console.log('[Boss Dial] Popover positioned:', { 
+            placement,
+            top: Math.round(top), 
+            left: Math.round(left), 
+            popoverWidth, 
+            popoverHeight, 
+            viewport: { width: viewportWidth, height: viewportHeight },
+            targetRect: { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right },
+            space: { left: spaceLeft, right: spaceRight, above: spaceAbove, below: spaceBelow }
+        });
     };
-    // Initial position after append
-    recalcPosition();
-    // Update on scroll/resize only (not on content changes)
-    const onScroll = () => recalcPosition();
+
+    // Initial position calculation after append
+    document.body.appendChild(host);
+    shadow.appendChild(root);
+    
+    // Wait for next frame to get accurate dimensions, then position
+    requestAnimationFrame(() => {
+        recalcPosition();
+        // Small delay to ensure styles are computed
+        setTimeout(() => {
+            recalcPosition();
+            // Make visible after positioning is complete
+            host.style.pointerEvents = 'auto';
+        }, 50);
+    });
+    
+    // Update on scroll/resize with debouncing
+    let scrollTimeout: number | null = null;
+    const onScroll = () => {
+        if (scrollTimeout) return;
+        scrollTimeout = window.setTimeout(() => {
+            recalcPosition();
+            scrollTimeout = null;
+        }, 16); // ~60fps
+    };
     const onResize = () => recalcPosition();
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true } as any);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('resize', onResize);
     posCleanupFns.push(() => window.removeEventListener('scroll', onScroll, true));
     posCleanupFns.push(() => window.removeEventListener('resize', onResize));
-    // Observe target element changes only (not root to avoid repositioning on content update)
+    
+    // Observe target element changes
     const posObsTarget = new ResizeObserver(() => recalcPosition());
     posObsTarget.observe(targetEl);
     posCleanupFns.push(() => { try { posObsTarget.disconnect(); } catch { } });
@@ -981,25 +1398,19 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                 <button class="bd-chip ns" data-mode="no-nonsense">No‑Nonsense</button>
             </div>
             <div class="bd-gauge">
-                <svg width="140" height="70" viewBox="0 0 140 70">
+                <svg width="100" height="55" viewBox="0 0 100 55">
                     <g class="ring">
-                        <!-- Replace full circle with just the top half circle arc -->
-                        <path d="M25 70 A45 45 0 0 1 115 70" fill="none" stroke="#E5E7EB" stroke-width="8" stroke-linecap="round"/>
-                        <!-- Colored arc for the gauge indicator -->
-                        <path class="color-arc" d="M25 70 A45 45 0 0 1 115 70" fill="none" stroke="#4F46E5" stroke-width="8" stroke-linecap="round"/>
+                        <path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#E5E7EB" stroke-width="6" stroke-linecap="round"/>
+                        <path class="color-arc" d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#4F46E5" stroke-width="6" stroke-linecap="round"/>
                     </g>
-                    <g class="needle" style="transform: rotate(-30deg)">
-                        <!-- Extended needle that goes all the way to the end of the arc -->
-                        <line x1="70" y1="70" x2="70" y2="25" stroke="#4F46E5" stroke-width="3" stroke-linecap="round"/>
-                        <!-- Add a slight widening at the end for better visibility -->
-                        <circle cx="70" cy="25" r="2" fill="#4F46E5"/>
-                        <!-- Base cap -->
-                        <circle cx="70" cy="70" r="4" class="cap"/>
+                    <g class="needle" style="transform-origin: 50px 50px; transform: rotate(0deg);">
+                        <line x1="50" y1="50" x2="50" y2="15" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round"/>
+                        <circle cx="50" cy="15" r="2" fill="#4F46E5"/>
+                        <circle cx="50" cy="50" r="4" class="cap"/>
                     </g>
-                    <!-- Tick marks at the ends and middle of the half circle -->
-                    <line x1="25" y1="70" x2="30" y2="70" class="tick"/>
-                    <line x1="110" y1="70" x2="115" y2="70" class="tick"/>
-                    <line x1="70" y1="25" x2="70" y2="30" class="tick"/>
+                    <line x1="10" y1="50" x2="15" y2="50" class="tick"/>
+                    <line x1="85" y1="50" x2="90" y2="50" class="tick"/>
+                    <line x1="50" y1="10" x2="50" y2="15" class="tick"/>
                 </svg>
             </div>
         </div>
@@ -1024,13 +1435,11 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
     }).join('')}
         </div>
         
-        <div style="margin-top: 12px; text-align: center; display: flex; gap: 8px; justify-content: center;">
-            <button class="btn" id="regenerateOptions" style="font-size: 12px; padding: 6px 12px;">🔄 Regenerate</button>
-            <button class="btn secondary" id="closePopover" style="font-size: 12px; padding: 6px 12px;">✕ Close</button>
+        <div class="bd-footer">
+            <button class="btn" id="regenerateOptions">🔄 Regenerate</button>
+            <button class="btn secondary" id="closePopover">✕ Close</button>
         </div>
     `;
-
-    document.body.appendChild(root);
 
     // Basic focus trap and keyboard navigation
     const focusables = Array.from(root.querySelectorAll<HTMLElement>('.bd-chip, .btn'));
@@ -1064,15 +1473,14 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
 
     // --- DEBUG ENHANCEMENTS START ---
     const debugId = Date.now();
-    // Reduce noise: keep one creation log
     console.log(`[Boss Dial] Popover opened (${options.length} options)`);
 
-    // Observe unexpected removal
+    // Observe unexpected removal of host element
     const removalObserver = new MutationObserver((mutations) => {
         mutations.forEach(m => {
             m.removedNodes.forEach(node => {
-                if (node === root) {
-                    console.log(`[Boss Dial] Popover removed`, {
+                if (node === host) {
+                    console.log(`[Boss Dial] Popover host removed`, {
                         mutationType: m.type,
                         removedNodes: m.removedNodes.length,
                         stack: new Error('Removal trace').stack
@@ -1082,14 +1490,10 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
         });
     });
     removalObserver.observe(document.body, { childList: true });
-    // Clean observer when overlay closed
-    const originalRemoveExistingOptions = removeExistingOptions;
-    // Monkey patch to add logging
-    (removeExistingOptions as any) = function patchedRemoveExistingOptions() {
-        console.log(`[Boss Dial] Close popover`);
-        originalRemoveExistingOptions();
+    
+    // Store reference to host for cleanup
+    (host as any).__bdCleanup = () => {
         try { removalObserver.disconnect(); } catch { }
-        // Cleanup positioning listeners/observers
         try { posCleanupFns.forEach(fn => fn()); posCleanupFns.length = 0; } catch { }
     };
     // --- DEBUG ENHANCEMENTS END ---
@@ -1312,44 +1716,58 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
 
     // Separate function for visual updates to isolate any potential issues
     function applyModeVisuals(mode: string) {
-        const needle = root.querySelector('.needle');
+        const needle = root.querySelector('.needle') as SVGGElement | null;
         // Get the second path element (the colored one) - index 1
         const paths = root.querySelectorAll('.ring path');
-        const colorPath = paths[1]; // The second path is the colored one
+        const colorPath = paths[1] as SVGPathElement | null;
 
         if (needle && colorPath) {
             // Add transition for smooth movement
-            (needle as HTMLElement).style.transition = 'transform 0.3s ease';
+            needle.style.transition = 'transform 0.3s ease';
             // Add transition for color changes
-            (colorPath as SVGElement).style.transition = 'stroke 0.3s ease';
+            colorPath.style.transition = 'stroke 0.3s ease';
 
             switch (mode) {
                 case 'polite-firm':
-                    // Position at the left side of the half-circle
-                    (needle as HTMLElement).style.transform = 'rotate(-60deg)';
+                    // Position at the left side of the half-circle (negative rotation)
+                    needle.style.transform = 'rotate(-70deg)';
                     // Teal color for polite-firm mode
                     colorPath.setAttribute('stroke', '#14B8A6');
+
+                    // Update needle color to match
+                    const pfNeedleLine = root.querySelector('.needle line');
+                    if (pfNeedleLine) pfNeedleLine.setAttribute('stroke', '#14B8A6');
+                    const pfNeedlePoint = root.querySelector('.needle circle:first-of-type');
+                    if (pfNeedlePoint) pfNeedlePoint.setAttribute('fill', '#14B8A6');
 
                     // Remove any fire animations from previous mode
                     removeFireAnimations(root);
 
                     console.log(`[Boss Dial][DBG ${debugId}] Applied polite-firm visuals`);
                     break;
+                    
                 case 'confident':
                     // Position in the middle of the half-circle
-                    (needle as HTMLElement).style.transform = 'rotate(0deg)';
+                    needle.style.transform = 'rotate(0deg)';
                     // Purple/blue color for confident mode
                     colorPath.setAttribute('stroke', '#4F46E5');
+
+                    // Update needle color to match
+                    const cfNeedleLine = root.querySelector('.needle line');
+                    if (cfNeedleLine) cfNeedleLine.setAttribute('stroke', '#4F46E5');
+                    const cfNeedlePoint = root.querySelector('.needle circle:first-of-type');
+                    if (cfNeedlePoint) cfNeedlePoint.setAttribute('fill', '#4F46E5');
 
                     // Remove any fire animations from previous mode
                     removeFireAnimations(root);
 
                     console.log(`[Boss Dial][DBG ${debugId}] Applied confident visuals`);
                     break;
+                    
                 case 'no-nonsense':
-                    // Push the needle towards the end of the dial (near right-most tick)
-                    (needle as HTMLElement).style.transform = 'rotate(90deg)';
-                    // Intense orange color for no-nonsense mode - more vibrant
+                    // Push the needle towards the end of the dial (positive rotation)
+                    needle.style.transform = 'rotate(70deg)';
+                    // Intense orange color for no-nonsense mode
                     colorPath.setAttribute('stroke', '#FF5700');
 
                     // Make the needle color match the arc
@@ -1358,11 +1776,12 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                         needleLine.setAttribute('stroke', '#FF5700');
                     }
 
-                    const needlePoint = root.querySelector('.needle circle:first-child');
+                    const needlePoint = root.querySelector('.needle circle:first-of-type');
                     if (needlePoint) {
                         needlePoint.setAttribute('fill', '#FF5700');
                     }
-                    // Subtle pulse/glow on the arc; no emojis
+                    
+                    // Subtle pulse/glow on the arc
                     const gaugeElement = root.querySelector('.bd-gauge');
                     if (gaugeElement) {
                         gaugeElement.classList.add('nn-active');
@@ -1372,10 +1791,7 @@ function showRewriteOptions(options: string[], targetEl: HTMLElement, originalTe
                             heat.className = 'nn-heat';
                             gaugeElement.appendChild(heat);
                         }
-                        const coloredArc = root.querySelector('.color-arc');
-                        if (coloredArc) {
-                            (coloredArc as SVGElement).style.filter = 'drop-shadow(0 0 4px rgba(255, 120, 0, 0.9))';
-                        }
+                        colorPath.style.filter = 'drop-shadow(0 0 4px rgba(255, 120, 0, 0.9))';
                     }
                     console.log(`[Boss Dial][DBG ${debugId}] Applied no-nonsense visuals - pulse/glow, needle extended`);
                     break;
@@ -1432,26 +1848,41 @@ function removeExistingOptions() {
         return;
     }
 
-    const overlays = document.querySelectorAll('.bossdial-popover');
-    if (!overlays.length) return;
-    console.log('[Boss Dial][DBG] removeExistingOptions called. Overlay count=', overlays.length, 'Stack=', new Error('trace').stack);
-    overlays.forEach(overlay => {
-        const el = overlay as HTMLElement;
-        el.dataset.bdRemovedAt = Date.now().toString();
-        el.style.opacity = '0';
-        el.style.transform = 'scale(0.95)';
+    // Look for Shadow DOM host elements
+    const hosts = document.querySelectorAll('.bossdial-popover-host');
+    if (!hosts.length) return;
+    console.log('[Boss Dial][DBG] removeExistingOptions called. Host count=', hosts.length);
+    
+    hosts.forEach(hostEl => {
+        const el = hostEl as HTMLElement;
+        
+        // Try to animate the popover inside shadow DOM
+        const shadow = el.shadowRoot;
+        const popover = shadow?.querySelector('.bossdial-popover') as HTMLElement | null;
+        if (popover) {
+            popover.style.opacity = '0';
+            popover.style.transform = 'scale(0.95)';
+        }
+        
         setTimeout(() => {
             // Double-check fabClickInProgress again before final removal
             if (fabClickInProgress) {
                 console.log('[Boss Dial][DBG] Cancelling popover removal because fabClickInProgress=true');
-                el.style.opacity = '1';
-                el.style.transform = 'scale(1)';
+                if (popover) {
+                    popover.style.opacity = '1';
+                    popover.style.transform = 'scale(1)';
+                }
                 return;
+            }
+
+            // Run cleanup function if attached
+            if ((el as any).__bdCleanup) {
+                (el as any).__bdCleanup();
             }
 
             if (el.parentNode) {
                 el.remove();
-                console.log('[Boss Dial][DBG] Overlay node removed (animation end) id attr=', el.id || '(none)');
+                console.log('[Boss Dial][DBG] Popover host removed (animation end)');
             }
         }, 200);
     });
@@ -1460,15 +1891,19 @@ function removeExistingOptions() {
 function forceRemoveAllPopovers() {
     // Force remove all popovers immediately, ignoring fabClickInProgress flag
     // This is used to prevent multiple popovers when mode switching
-    const overlays = document.querySelectorAll('.bossdial-popover');
-    if (!overlays.length) return;
+    const hosts = document.querySelectorAll('.bossdial-popover-host');
+    if (!hosts.length) return;
 
-    console.log('[Boss Dial][DBG] forceRemoveAllPopovers called. Overlay count=', overlays.length);
-    overlays.forEach(overlay => {
-        const el = overlay as HTMLElement;
+    console.log('[Boss Dial][DBG] forceRemoveAllPopovers called. Host count=', hosts.length);
+    hosts.forEach(hostEl => {
+        const el = hostEl as HTMLElement;
+        // Run cleanup function if attached
+        if ((el as any).__bdCleanup) {
+            (el as any).__bdCleanup();
+        }
         if (el.parentNode) {
             el.remove();
-            console.log('[Boss Dial][DBG] Popover forcibly removed');
+            console.log('[Boss Dial][DBG] Popover host forcibly removed');
         }
     });
 }
