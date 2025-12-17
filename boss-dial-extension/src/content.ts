@@ -704,27 +704,24 @@ async function makeRewriteRequest(selectedText: string, mode: string, targetEl: 
             return [s];
         };
 
-        // Collect up to two distinct options, retrying briefly if duplicates
+        // Collect up to two distinct options from a single API call to ensure
+        // only one request is charged per rewrite/mode change
         const unique: string[] = [];
         const seen = new Set<string>();
-        let attempts = 0;
-        while (unique.length < 2 && attempts < 3) {
-            const batch = await callApiOnce();
-            for (const raw of batch) {
-                // Handle potential combined responses
-                const parts = splitCombinedResponse(raw);
-                for (const part of parts) {
-                    const norm = normalize(part);
-                    if (!norm) continue;
-                    if (!seen.has(norm)) {
-                        seen.add(norm);
-                        unique.push(toDisplay(part));
-                    }
-                    if (unique.length >= 2) break;
+        const batch = await callApiOnce();
+        for (const raw of batch) {
+            // Handle potential combined responses
+            const parts = splitCombinedResponse(raw);
+            for (const part of parts) {
+                const norm = normalize(part);
+                if (!norm) continue;
+                if (!seen.has(norm)) {
+                    seen.add(norm);
+                    unique.push(toDisplay(part));
                 }
                 if (unique.length >= 2) break;
             }
-            attempts++;
+            if (unique.length >= 2) break;
         }
 
         // API response logging and error handling are performed within callApiOnce()
