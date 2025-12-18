@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Boss Dial",
   "description": "Rewrite messages into clear, assertive versions that land. Transform tentative text into confident communication.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Boss Dial Team",
   "homepage_url": "https://reply-like-a-boss.vercel.app",
   "oauth2": {
