@@ -1,73 +1,32 @@
-# Boss Dial
+# Reply Like a Boss
 
-**Transform your messages into confident, workplace-safe communication.**
+As a Founding Engineer, I built Reply Like a Boss—a productivity tool that transforms messages into confident, workplace-safe communication. This project showcases the application of AI to solve everyday professional communication challenges with precision.
 
-Boss Dial is a Chrome extension that helps you rewrite messages with the perfect level of assertiveness. Select from three confidence modes and get two rewrite suggestions instantly—no more over-apologizing or hedging in professional communication.
+## Technical Stack
 
----
+- **Frontier LLM Orchestration**: OpenAI GPT-4o-mini via Vercel Edge Functions.
+- **Frontend**: Chrome Extension (Manifest v3) built with React and Vite.
+- **Auth**: Firebase Authentication (Google Sign-In).
+- **Database**: Firestore for usage tracking.
 
-## 🎯 What It Does
+## Impact
 
-- **Universal Text Detection**: Works across Gmail, Slack, and most web-based text editors
-- **3 Confidence Modes**: Polite-Firm, Confident, No-Nonsense
-- **Instant Rewrites**: Get 2 unique suggestions in ~1-2 seconds
-- **One-Click Replace**: Seamlessly insert your chosen rewrite
-- **Privacy-First**: No text storage, zero data retention
+A high-utility side project that empowers professionals to communicate more assertively, reducing the time spent on editing emails and Slack messages by providing instant, context-aware rewrites.
 
----
+## Infrastructure
 
-## 🎨 Confidence Modes
+The infrastructure for this project is managed using Terraform.
+See the [terraform/](./terraform/) directory for configuration details.
 
-### 🌊 Polite-Firm (Teal)
-Balance warmth with authority. Collaborative language with clear boundaries.
-*   Before: _"maybe we could try this differently?"_
-*   After: _"I recommend we take a different approach here"_
+## Installation
 
-### 💜 Confident (Purple)
-Natural authority and expertise. Declarative statements, active voice.
-*   Before: _"I was thinking we should probably consider..."_
-*   After: _"We need to implement this change immediately"_
+```bash
+# Clone the repo and install dependencies
+npm install
+# Build the extension
+npm run build
+```
 
-### 🔥 No-Nonsense (Orange)
-Maximum impact, minimum words. Zero fluff, zero ambiguity.
-*   Before: _"I was wondering if you might be able to..."_
-*   After: _"Send the files by noon"_
+## Usage
 
----
-
-## 🛠️ Tech Stack
-
--   **Frontend:** Chrome Extension (Manifest v3), React, Vite, TypeScript
--   **Backend:** Vercel Edge Functions, OpenAI GPT-4o-mini
--   **Auth:** Firebase Authentication (Google Sign-In)
--   **Database:** Firestore (Usage tracking)
-
----
-
-##  Privacy & Security
-
--   ✅ **No text storage** - Messages are processed and discarded
--   ✅ **Zero retention** - OpenAI configured for no data retention
--   ✅ **Process on-demand** - No background scanning
--   ✅ **HTTPS only** - All API calls encrypted
--   ✅ **Minimal permissions** - Extension only accesses active tab when used
-
----
-
-## �‍💻 For Developers
-
-This project is a monorepo containing:
--   `boss-dial-extension/`: Chrome Extension (Frontend)
--   `boss-dial-api/`: Serverless API (Backend)
-
-**Looking for setup instructions, deployment guides, or project status?**
-👉 **See [MASTERPLAN.md](./MASTERPLAN.md)** for:
--   Detailed Installation & Setup
--   Environment Variables
--   Deployment Guide (Vercel & Chrome Web Store)
--   Project Roadmap & Status
--   Architecture Details
-
----
-
-**Built with ❤️ for confident communication**
+Load the `dist` folder into Chrome as an unpacked extension. Select any text in your browser, choose a confidence mode, and receive two professional rewrite suggestions instantly.
