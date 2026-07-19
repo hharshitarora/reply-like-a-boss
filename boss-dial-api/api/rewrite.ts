@@ -1,6 +1,10 @@
 // Vercel API handler for Node.js runtime
+import './observability.js';
 import { IncomingMessage, ServerResponse } from 'http';
 import { getAuth, getDb } from './_firebaseAdmin.js';
+import { trace } from '@opentelemetry/api';
+
+const tracer = trace.getTracer('reply-like-a-boss');
 
 type Body = { input: string; mode: 'polite-firm' | 'confident' | 'no-nonsense' };
 
@@ -15,231 +19,272 @@ function json(data: any, status = 200, res: ServerResponse) {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  try {
-    // Handle CORS preflight
-    if (req.method === 'OPTIONS') {
-      json({}, 204, res);
-      return;
-    }
-
-    if (req.method !== 'POST') {
-      json({ error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }, 405, res);
-      return;
-    }
-
-    // Check environment variables
-    if (!process.env.OPENAI_API_KEY) {
-      json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500, res);
-      return;
-    }
-
-    // 🔒 AUTHENTICATE USER - Verify Firebase token
-    const authHeader = req.headers.authorization as string | undefined;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      json({
-        error: 'Missing or invalid authorization header',
-        code: 'UNAUTHENTICATED',
-        detail: 'Please sign in to use this service'
-      }, 401, res);
-      return;
-    }
-
-    const idToken = authHeader.substring(7); // Remove 'Bearer ' prefix
-
-    let userId: string;
-    let userEmail: string | undefined;
-
+  await tracer.startActiveSpan('handler', async (span) => {
     try {
-      const auth = getAuth();
-      const decodedToken = await auth.verifyIdToken(idToken);
-      userId = decodedToken.uid;
-      userEmail = decodedToken.email;
-
-      console.log(`[Auth] Verified user: ${userId} (${userEmail})`);
-    } catch (error: any) {
-      console.error('[Auth] Token verification failed:', error.message);
-      json({
-        error: 'Invalid or expired authentication token',
-        code: 'UNAUTHENTICATED',
-        detail: 'Please sign in again'
-      }, 401, res);
-      return;
-    }
-
-    // Parse request body
-    let body: Body | null = null;
-    try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(chunk);
-      }
-      const bodyStr = Buffer.concat(chunks).toString();
-      body = JSON.parse(bodyStr) as Body;
-    } catch { }
-
-    const input = (body?.input || '').toString();
-    const mode = (body?.mode || 'confident') as Body['mode'];
-    if (!input) {
-      json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400, res);
-      return;
-    }
-
-    // 📊 CHECK + RESERVE USAGE IN ONE TRANSACTION
-    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-    const usageDocId = `${userId}_${today}`;
-    const db = getDb();
-    const usageRef = db.collection('usageDaily').doc(usageDocId);
-    const dailyLimit = 50;
-
-    let reservedCount = 0;
-
-    try {
-      reservedCount = await db.runTransaction(async (transaction) => {
-        const doc = await transaction.get(usageRef);
-        const current = doc.exists ? (doc.data()?.count || 0) : 0;
-
-        if (current >= dailyLimit) {
-          // Throw a sentinel error to surface quota exceeded outside the transaction
-          throw new Error('QUOTA_EXCEEDED');
-        }
-
-        const newCount = current + 1;
-        if (doc.exists) {
-          transaction.update(usageRef, {
-            count: newCount,
-            updatedAt: new Date().toISOString()
-          });
-        } else {
-          transaction.set(usageRef, {
-            userId: userId,
-            date: today,
-            count: newCount,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          });
-        }
-
-        return newCount;
-      });
-    } catch (error: any) {
-      if (error instanceof Error && error.message === 'QUOTA_EXCEEDED') {
-        const current = await usageRef.get().then((d) => (d.exists ? d.data()?.count || 0 : 0)).catch(() => dailyLimit);
-        json({
-          error: 'Daily usage limit reached',
-          code: 'QUOTA_EXCEEDED',
-          detail: `You've used ${current}/${dailyLimit} rewrites today. Limit resets at midnight.`,
-          usage: {
-            dailyUsed: current,
-            dailyLimit: dailyLimit,
-            remaining: 0
-          }
-        }, 429, res);
+      // Handle CORS preflight
+      if (req.method === 'OPTIONS') {
+        json({}, 204, res);
+        span.end();
         return;
       }
 
-      console.error('[Usage] Error reserving usage slot:', error.message);
-      json({
-        error: 'Unable to process request',
-        code: 'USAGE_ERROR',
-        detail: 'Please try again in a moment'
-      }, 500, res);
-      return;
-    }
+      if (req.method !== 'POST') {
+        json({ error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }, 405, res);
+        span.end();
+        return;
+      }
 
-    // Generate response
-    let options: [string, string];
-    try {
-      options = await generateWithOpenAI(input, mode);
-    } catch (error: any) {
-      // Best-effort rollback of the reserved slot so users aren't charged for failures
+      // Check environment variables
+      if (!process.env.OPENAI_API_KEY) {
+        json({ error: 'Missing OPENAI_API_KEY', code: 'CONFIG_ERROR' }, 500, res);
+        span.end();
+        return;
+      }
+
+      // 🔒 AUTHENTICATE USER - Verify Firebase token
+      const authHeader = req.headers.authorization as string | undefined;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        json({
+          error: 'Missing or invalid authorization header',
+          code: 'UNAUTHENTICATED',
+          detail: 'Please sign in to use this service'
+        }, 401, res);
+        span.end();
+        return;
+      }
+
+      const idToken = authHeader.substring(7); // Remove 'Bearer ' prefix
+
+      let userId: string;
+      let userEmail: string | undefined;
+
       try {
-        await db.runTransaction(async (transaction) => {
-          const doc = await transaction.get(usageRef);
-          if (!doc.exists) return;
-          const current = doc.data()?.count || 0;
-          const newCount = Math.max(0, current - 1);
-          transaction.update(usageRef, {
-            count: newCount,
-            updatedAt: new Date().toISOString()
-          });
+        const auth = getAuth();
+        const decodedToken = await auth.verifyIdToken(idToken);
+        userId = decodedToken.uid;
+        userEmail = decodedToken.email;
+
+        span.setAttributes({
+          'user.id': userId,
+          'user.email': userEmail || 'unknown',
         });
-      } catch (rollbackErr: any) {
-        console.error('[Usage] Rollback failed:', rollbackErr?.message);
+
+        console.log(`[Auth] Verified user: ${userId} (${userEmail})`);
+      } catch (error: any) {
+        console.error('[Auth] Token verification failed:', error.message);
+        json({
+          error: 'Invalid or expired authentication token',
+          code: 'UNAUTHENTICATED',
+          detail: 'Please sign in again'
+        }, 401, res);
+        span.recordException(error);
+        span.end();
+        return;
       }
 
-      console.error('[OpenAI] Error generating options:', error?.message || error);
+      // Parse request body
+      let body: Body | null = null;
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(chunk);
+        }
+        const bodyStr = Buffer.concat(chunks).toString();
+        body = JSON.parse(bodyStr) as Body;
+      } catch { }
+
+      const input = (body?.input || '').toString();
+      const mode = (body?.mode || 'confident') as Body['mode'];
+      
+      span.setAttributes({
+        'request.mode': mode,
+        'request.input_length': input.length,
+      });
+
+      if (!input) {
+        json({ error: 'Missing input', code: 'BAD_REQUEST' }, 400, res);
+        span.end();
+        return;
+      }
+
+      // 📊 CHECK + RESERVE USAGE IN ONE TRANSACTION
+      const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+      const usageDocId = `${userId}_${today}`;
+      const db = getDb();
+      const usageRef = db.collection('usageDaily').doc(usageDocId);
+      const dailyLimit = 50;
+
+      let reservedCount = 0;
+
+      try {
+        reservedCount = await tracer.startActiveSpan('firestore.transaction', async (dbSpan) => {
+          const result = await db.runTransaction(async (transaction) => {
+            const doc = await transaction.get(usageRef);
+            const current = doc.exists ? (doc.data()?.count || 0) : 0;
+
+            if (current >= dailyLimit) {
+              throw new Error('QUOTA_EXCEEDED');
+            }
+
+            const newCount = current + 1;
+            if (doc.exists) {
+              transaction.update(usageRef, {
+                count: newCount,
+                updatedAt: new Date().toISOString()
+              });
+            } else {
+              transaction.set(usageRef, {
+                userId: userId,
+                date: today,
+                count: newCount,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+              });
+            }
+
+            return newCount;
+          });
+          dbSpan.end();
+          return result;
+        });
+      } catch (error: any) {
+        if (error instanceof Error && error.message === 'QUOTA_EXCEEDED') {
+          const current = await usageRef.get().then((d) => (d.exists ? d.data()?.count || 0 : 0)).catch(() => dailyLimit);
+          json({
+            error: 'Daily usage limit reached',
+            code: 'QUOTA_EXCEEDED',
+            detail: `You've used ${current}/${dailyLimit} rewrites today. Limit resets at midnight.`,
+            usage: {
+              dailyUsed: current,
+              dailyLimit: dailyLimit,
+              remaining: 0
+            }
+          }, 429, res);
+          span.end();
+          return;
+        }
+
+        console.error('[Usage] Error reserving usage slot:', error.message);
+        json({
+          error: 'Unable to process request',
+          code: 'USAGE_ERROR',
+          detail: 'Please try again in a moment'
+        }, 500, res);
+        span.recordException(error);
+        span.end();
+        return;
+      }
+
+      // Generate response
+      let options: [string, string];
+      try {
+        options = await generateWithOpenAI(input, mode);
+      } catch (error: any) {
+        // Best-effort rollback
+        try {
+          await tracer.startActiveSpan('firestore.rollback', async (rbSpan) => {
+            await db.runTransaction(async (transaction) => {
+              const doc = await transaction.get(usageRef);
+              if (!doc.exists) return;
+              const current = doc.data()?.count || 0;
+              const newCount = Math.max(0, current - 1);
+              transaction.update(usageRef, {
+                count: newCount,
+                updatedAt: new Date().toISOString()
+              });
+            });
+            rbSpan.end();
+          });
+        } catch (rollbackErr: any) {
+          console.error('[Usage] Rollback failed:', rollbackErr?.message);
+        }
+
+        console.error('[OpenAI] Error generating options:', error?.message || error);
+        json({
+          error: 'Generation failed',
+          code: 'GENERATION_ERROR',
+          detail: 'Please try again'
+        }, 500, res);
+        span.recordException(error);
+        span.end();
+        return;
+      }
+
+      // Return response with usage stats
       json({
-        error: 'Generation failed',
-        code: 'GENERATION_ERROR',
-        detail: 'Please try again'
+        options,
+        usage: {
+          dailyUsed: reservedCount,
+          dailyLimit: dailyLimit,
+          remaining: Math.max(0, dailyLimit - reservedCount)
+        }
+      }, 200, res);
+      span.end();
+
+    } catch (err) {
+      span.recordException(err as Error);
+      json({
+        error: 'Server error',
+        code: 'INTERNAL_ERROR',
+        detail: err instanceof Error ? err.message : 'Unknown error'
       }, 500, res);
-      return;
+      span.end();
     }
-
-    // Return response with usage stats
-    json({
-      options,
-      usage: {
-        dailyUsed: reservedCount,
-        dailyLimit: dailyLimit,
-        remaining: Math.max(0, dailyLimit - reservedCount)
-      }
-    }, 200, res);
-
-  } catch (err) {
-    json({
-      error: 'Server error',
-      code: 'INTERNAL_ERROR',
-      detail: err instanceof Error ? err.message : 'Unknown error'
-    }, 500, res);
-  }
+  });
 }
 
 async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[string, string]> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('Missing OPENAI_API_KEY');
+  return await tracer.startActiveSpan('openai.generate', async (span) => {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) throw new Error('Missing OPENAI_API_KEY');
 
-  const system = buildSystemPrompt(mode);
-  const user = buildUserPrompt(input, mode);
+    const system = buildSystemPrompt(mode);
+    const user = buildUserPrompt(input, mode);
 
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      temperature: 0.7, // Balanced for quality and diversity
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0.7,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    });
+    
+    span.setAttributes({
+      'openai.status': res.status,
+    });
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`OpenAI ${res.status}: ${body}`);
+    }
+    const data = await res.json();
+    const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
+    const content = (choices[0]?.message?.content || '').trim();
+
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      throw new Error('OpenAI response was not valid JSON');
+    }
+
+    const options = Array.isArray(parsed?.options) ? parsed.options.map((o: any) => String(o).trim()).filter(Boolean) : [];
+    if (!options.length) {
+      throw new Error('OpenAI did not return any options');
+    }
+    const [first, second] = [options[0], options[1] || options[0]];
+    span.end();
+    return [first, second] as [string, string];
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`OpenAI ${res.status}: ${body}`);
-  }
-  const data = await res.json();
-  const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
-  const content = (choices[0]?.message?.content || '').trim();
-
-  let parsed: any = {};
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    throw new Error('OpenAI response was not valid JSON');
-  }
-
-  const options = Array.isArray(parsed?.options) ? parsed.options.map((o: any) => String(o).trim()).filter(Boolean) : [];
-  if (!options.length) {
-    throw new Error('OpenAI did not return any options');
-  }
-  // Ensure we always return two strings (duplicate if only one provided)
-  const [first, second] = [options[0], options[1] || options[0]];
-  return [first, second] as [string, string];
 }
 
 function buildSystemPrompt(mode: Body['mode']): string {
