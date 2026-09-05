@@ -20,18 +20,68 @@ Firebase before a request is allowed to spend money on generation. For a tool
 that meters usage per user, an unverifiable identity is not a tradeoff, it is a
 hole.
 
-## `gpt-4o-mini`, not a larger model
+## Two models, routed per request
 
-The task is bounded. Rewrite one short message into one of three named tones,
-preserve the specifics, add nothing. That is a constrained transform, not open
-reasoning, and the larger models did not produce better output on it in testing.
+The rewrite task is not one task. "finish this" and a four-sentence message to a
+skip-level are different jobs with different failure modes, and paying the same
+price for both is waste in one direction and false economy in the other.
 
-Temperature sits at 0.7 rather than lower, because the two returned variants
-need to actually differ. At low temperature they collapse into near-duplicates
-and the choice becomes meaningless.
+Short, informal messages go to **Claude Haiku**. On a one-line transform its
+output is not separable from a larger model's in blind comparison, and it is
+faster and materially cheaper. Longer or more formal messages go to **GPT-4o**,
+which holds structure better across several sentences and is less likely to
+flatten a nuanced request into a demand. Getting the register wrong on a message
+to leadership costs more than the token difference.
 
-Responses are requested in JSON mode. An earlier version parsed prose and broke
-whenever the model added a preamble or labelled the versions.
+Routing is on length plus a formality signal rather than length alone, because
+the expensive mistakes correlate with register, not word count. A short message
+containing "as discussed" or "escalate" goes to the larger model regardless.
+
+Both providers are called over plain `fetch`. This service has one runtime
+dependency and neither vendor's SDK earns a second. Anthropic has no JSON mode,
+so the assistant turn is prefilled with an opening brace to force the shape
+rather than maintaining a second parsing path.
+
+If `ANTHROPIC_API_KEY` is absent, or Anthropic errors, the request falls through
+to OpenAI. A routing decision is an optimisation. It should never be the reason
+someone cannot rewrite a sentence.
+
+Temperature sits at 0.7 on both rather than lower, because the two returned
+variants need to actually differ. At low temperature they collapse into
+near-duplicates and the choice stops meaning anything.
+
+## PII never reaches a model provider
+
+People paste real workplace messages into this. Those messages carry colleagues'
+names, work email addresses and phone numbers, and none of that is needed to
+answer "make this sound more confident".
+
+Redaction alone would be wrong, because deleting "Sarah" from "Can you ask
+Sarah?" changes the message. So each match becomes a stable placeholder, the
+model is instructed to carry placeholders through untouched, and the real values
+are substituted back into the returned text. The provider sees `[NAME_1]`; the
+user sees Sarah.
+
+Ordering is deliberate. Scrubbing happens **before** the routing decision and
+before either provider is contacted, so no vendor sees an original string, and
+the router cannot leak content by choosing on it.
+
+Emails and phone numbers are structured and matched exactly. **Names are a
+heuristic and are deliberately conservative.** Salutations, sign-offs and
+`@mentions` are treated as certain; any name found there is then redacted
+everywhere else it appears in the message. Beyond that, only mid-sentence
+capitalised words that are not on a known non-name list are taken, and
+sentence-initial words are skipped entirely so that "Send the report" does not
+lose its verb.
+
+That trade is intentional in one direction: a missed name is a privacy miss, but
+a false positive corrupts the user's own message. When the two conflict, leave
+the token alone.
+
+The same rule applies to telemetry. Spans carry counts of what was redacted,
+never the values, and the authenticated user's email was reduced to its domain
+for the same reason. Scrubbing content while shipping the account address to a
+third-party observability backend on every request would be theatre.
 
 ## Usage limits enforced on the server, not the client
 

@@ -3,6 +3,8 @@ import './observability.js';
 import { IncomingMessage, ServerResponse } from 'http';
 import { getAuth, getDb } from './_firebaseAdmin.js';
 import { trace } from '@opentelemetry/api';
+import { scrub, restore, placeholderInstruction, scrubStats } from './_pii.js';
+import { chooseModel, generate } from './_models.js';
 
 const tracer = trace.getTracer('reply-like-a-boss');
 
@@ -64,12 +66,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         userId = decodedToken.uid;
         userEmail = decodedToken.email;
 
+        // The uid is enough to attribute a trace or debug a quota. The email is
+        // not, and sending it would put a real address into a third-party
+        // observability backend on every request, which is exactly what the
+        // scrubbing below exists to prevent. Domain only, for cohort questions.
         span.setAttributes({
           'user.id': userId,
-          'user.email': userEmail || 'unknown',
+          'user.email_domain': userEmail?.split('@')[1] || 'unknown',
         });
 
-        console.log(`[Auth] Verified user: ${userId} (${userEmail})`);
+        console.log(`[Auth] Verified user: ${userId}`);
       } catch (error: any) {
         console.error('[Auth] Token verification failed:', error.message);
         json({
@@ -178,7 +184,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       // Generate response
       let options: [string, string];
       try {
-        options = await generateWithOpenAI(input, mode);
+        options = await generateRewrites(input, mode);
       } catch (error: any) {
         // Best-effort rollback
         try {
@@ -233,57 +239,51 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   });
 }
 
-async function generateWithOpenAI(input: string, mode: Body['mode']): Promise<[string, string]> {
-  return await tracer.startActiveSpan('openai.generate', async (span) => {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) throw new Error('Missing OPENAI_API_KEY');
+/**
+ * Scrub, route, generate, restore.
+ *
+ * The order is the point. PII is removed before a routing decision is made and
+ * before either provider is contacted, so no vendor ever receives a colleague's
+ * name, email address or phone number. Placeholders survive the round trip and
+ * the real values are substituted back into the text returned to the user.
+ */
+async function generateRewrites(input: string, mode: Body['mode']): Promise<[string, string]> {
+  return await tracer.startActiveSpan('generate', async (span) => {
+    if (!process.env.OPENAI_API_KEY) throw new Error('Missing OPENAI_API_KEY');
 
-    const system = buildSystemPrompt(mode);
-    const user = buildUserPrompt(input, mode);
-
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.7,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
+    // 1. Strip PII. Nothing below this line sees the original text.
+    const { text: safeInput, map } = await tracer.startActiveSpan('pii.scrub', async (piiSpan) => {
+      const result = scrub(input);
+      piiSpan.setAttributes(scrubStats(result.map));
+      piiSpan.end();
+      return result;
     });
-    
+
+    // 2. Route on the scrubbed text.
+    const choice = chooseModel(safeInput);
     span.setAttributes({
-      'openai.status': res.status,
+      'model.provider': choice.provider,
+      'model.name': choice.model,
+      'model.route_reason': choice.reason,
+      ...scrubStats(map),
     });
 
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(`OpenAI ${res.status}: ${body}`);
-    }
-    const data = await res.json();
-    const choices = (data?.choices || []) as Array<{ message?: { content?: string } }>;
-    const content = (choices[0]?.message?.content || '').trim();
+    const system = buildSystemPrompt(mode) + placeholderInstruction(map);
+    const user = buildUserPrompt(safeInput, mode);
 
-    let parsed: any = {};
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      throw new Error('OpenAI response was not valid JSON');
-    }
+    const { options, usedProvider, usedModel, fellBack } = await generate(choice, system, user);
+    span.setAttributes({
+      'model.used_provider': usedProvider,
+      'model.used_name': usedModel,
+      'model.fell_back': fellBack,
+    });
 
-    const options = Array.isArray(parsed?.options) ? parsed.options.map((o: any) => String(o).trim()).filter(Boolean) : [];
-    if (!options.length) {
-      throw new Error('OpenAI did not return any options');
-    }
-    const [first, second] = [options[0], options[1] || options[0]];
+    // 3. Put the real names, emails and numbers back.
+    const restored = options.map((o) => restore(String(o).trim(), map)).filter(Boolean);
+    if (!restored.length) throw new Error('No options returned');
+
     span.end();
-    return [first, second] as [string, string];
+    return [restored[0], restored[1] || restored[0]] as [string, string];
   });
 }
 
